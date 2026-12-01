@@ -14,3 +14,4 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "prod"] = "dev"   # any other value -> startup error
     max_notes: int = Field(default=100, ge=1, le=10_000)
     llm_api_key: SecretStr | None = None           # used in Session 5
+    logging_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

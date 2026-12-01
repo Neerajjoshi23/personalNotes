@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 
 from app.errors import install_error_handlers
 from fastapi import FastAPI
-
+from fastapi.middleware.cors import CORSMiddleware
+from app.logging_setup import setup_logging
 from app.deps import get_settings
 from app.routers.demo import router as demo_route
 from app.routers.notes import router as notes_route
+from app.middleware import request_id_middleware
 
 log= logging.getLogger("NOTEMIND")
 
@@ -25,6 +27,17 @@ async def lifespan(app:FastAPI)-> AsyncIterator[None]:
 #App factory pattern
 def create_app() -> FastAPI:
     app = FastAPI(title="NoteMind API", version="0.1.0",lifespan=lifespan)
+    # Middleware: the LAST added is the OUTERMOST.
+    settings = get_settings()
+    setup_logging(settings.logging_level)
+    app.middleware("http")(request_id_middleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allow_origins,   # exact origins, never "*" (section 7)
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "If-Match"],
+        expose_headers=["Location", "X-Request-Id", "Idempotent-Replayed", "Retry-After", "ETag"],
+    )
     app.include_router(notes_route) 
     app.include_router(demo_route)
     @app.get("/health")
