@@ -2,7 +2,7 @@
 import asyncio
 
 import httpx
-
+import uuid
 BASE_URL = "http://127.0.0.1:8000"
 
 
@@ -128,6 +128,84 @@ async def run_tests():
         )
         print(f"Status: {r_up_big.status_code} (Expect 413 Payload Too Large)")
         print(f"Body: {r_up_big.text}\n")
+        
+                # =========================================================
+        # TOPIC 6: IDEMPOTENCY KEY TESTS
+        # =========================================================
+
+        print("=== RUNNING IDEMPOTENCY TESTS ===\n")
+        idem_key = f"test-idem-{uuid.uuid4().hex[:8]}"
+        idem_payload = {
+            "title": "Idempotent Note",
+            "body": "Created once, replayed safely.",
+            "tags": ["idem"],
+            "pinned": False,
+        }
+
+        # 10a. First request with Idempotency-Key -> Expect 201 Created, no replay header
+        print(f"10a. Testing POST /api/v1/notes (First request with key={idem_key})")
+        r_idem_1 = await client.post(
+            "/api/v1/notes",
+            json=idem_payload,
+            headers={"Idempotency-Key": idem_key},
+        )
+        print(f"Status: {r_idem_1.status_code} (Expect 201 Created)")
+        print(f"Idempotent-Replayed: {r_idem_1.headers.get('Idempotent-Replayed')} (Expect None)")
+        print(f"Body: {r_idem_1.text}\n")
+
+        # 10b. Exact retry with same Idempotency-Key & payload -> Expect 201 + same ID + Idempotent-Replayed: true
+        print(f"10b. Testing POST /api/v1/notes (Retry with same key & payload)")
+        r_idem_2 = await client.post(
+            "/api/v1/notes",
+            json=idem_payload,
+            headers={"Idempotency-Key": idem_key},
+        )
+        print(f"Status: {r_idem_2.status_code} (Expect 201 Created)")
+        print(f"Idempotent-Replayed: {r_idem_2.headers.get('Idempotent-Replayed')} (Expect 'true')")
+        print(f"Same Note ID?: {r_idem_1.json().get('id') == r_idem_2.json().get('id')} (Expect True)")
+        print(f"Body: {r_idem_2.text}\n")
+
+        # 10c. Conflicting retry (same key, DIFFERENT body) -> Expect 422 Unprocessable
+        print(f"10c. Testing POST /api/v1/notes (Same key, different payload)")
+        conflict_payload = {**idem_payload, "title": "Changed Title"}
+        r_idem_conflict = await client.post(
+            "/api/v1/notes",
+            json=conflict_payload,
+            headers={"Idempotency-Key": idem_key},
+        )
+        print(f"Status: {r_idem_conflict.status_code} (Expect 422 Unprocessable Entity)")
+        print(f"Body: {r_idem_conflict.text}\n")
+
+        # =========================================================
+        # TOPIC 7: CORS PREFLIGHT TESTS
+        # =========================================================
+        print("=== RUNNING CORS PREFLIGHT TESTS ===\n")
+
+        # 11a. Allowed Origin (http://localhost:3000) -> Expect 200 OK + Allow-Origin header
+        print("11a. Testing OPTIONS /api/v1/notes (Allowed Origin: http://localhost:3000)")
+        r_cors_ok = await client.options(
+            "/api/v1/notes",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type, Idempotency-Key",
+            },
+        )
+        print(f"Status: {r_cors_ok.status_code} (Expect 200 OK)")
+        print(f"Allow-Origin: {r_cors_ok.headers.get('Access-Control-Allow-Origin')} (Expect 'http://localhost:3000')")
+        print(f"Expose-Headers: {r_cors_ok.headers.get('Access-Control-Expose-Headers')}\n")
+
+        # 11b. Disallowed Origin (https://evil.com) -> Expect 400 Bad Request + No Allow-Origin header
+        print("11b. Testing OPTIONS /api/v1/notes (Disallowed Origin: https://evil.com)")
+        r_cors_bad = await client.options(
+            "/api/v1/notes",
+            headers={
+                "Origin": "https://evil.com",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        print(f"Status: {r_cors_bad.status_code} (Expect 400 Bad Request)")
+        print(f"Allow-Origin: {r_cors_bad.headers.get('Access-Control-Allow-Origin')} (Expect None)\n")
 
 
 if __name__ == "__main__":

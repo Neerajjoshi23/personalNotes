@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.config import Settings
+from app.idempotency import InMemoryIdempotencyStore
 from app.services.notes import InMemoryNoteRepo, NoteService
 
 
@@ -30,12 +31,16 @@ def get_repo() -> InMemoryNoteRepo:
     end = time.perf_counter()   
     print(f"get_repo() took {end - start:.3f} seconds")
     return _repo
-
+        
+@lru_cache
+def get_idempotency_store() -> InMemoryIdempotencyStore:
+    # ONE permanent store instance locked to the process lifespan module-space
+    return InMemoryIdempotencyStore()
 
 # Type aliases using Annotated keeps your endpoint code ultra-clean
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 RepoDep = Annotated[InMemoryNoteRepo, Depends(get_repo)]
-
+IdempotencyStoreDep = Annotated[InMemoryIdempotencyStore, Depends(get_idempotency_store)]
 
 def get_note_service(repo: RepoDep, settings: SettingsDep) -> NoteService:
     # Cheaply built per incoming request, pulling from pre-loaded settings & repository

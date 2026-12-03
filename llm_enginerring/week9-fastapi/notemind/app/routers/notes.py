@@ -2,19 +2,47 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Form, Query, Response, status,UploadFile
+from fastapi import APIRouter, Form, Header, Query, Response, status,UploadFile
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-
-from app.deps import NoteServiceDep ,SettingsDep
+from app.idempotency import validate_idempotency_key,hash_request
+from app.deps import NoteServiceDep ,SettingsDep,IdempotencyStoreDep
 from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
 from app.upload import check_suffix,decode_text, read_limited,note_from_text
+from app.errors import Unprocessable
 router = APIRouter(prefix="/api/v1/notes",tags=["notes"])
-
+ 
 @router.post("",status_code=status.HTTP_201_CREATED)
-def create_note(body: NoteCreate,res:Response,service :NoteServiceDep)->NoteOut:
+def create_note(body: NoteCreate,
+                res:Response,
+                service :NoteServiceDep,
+                idempotency_store: IdempotencyStoreDep,
+                key: Annotated[str | None, Header(alias="Idempotency-Key")] =None,)->NoteOut:
+    if key is None:
+        note = service.create(body)
+        res.headers["Location"]= f"/api/v1/notes/{note.id}"
+        return NoteOut.model_validate(note)
+    validate_idempotency_key(key)
+    fingerprint =  hash_request("POST","/api/v1/notes",body.model_dump(mode="json"))
+    existing_note = idempotency_store.find(key)
+    
+    if existing_note is not None:
+        if existing_note.fingerprint != fingerprint:
+            raise Unprocessable("Idempotency-Key already used with different request")
+        headers = {"Idempotent-Replayed": "true"}
+        if existing_note.location:
+            headers["Location"] = existing_note.location
+        return JSONResponse(
+            status_code=existing_note.status_code,
+            content=existing_note.body,
+            headers=headers,
+        )
     note = service.create(body)
+    out = NoteOut.model_validate(note)
     res.headers["Location"] = f"/api/v1/notes/{note.id}"
-    return NoteOut.model_validate(note)
+    idempotency_store.save(key,fingerprint,status.HTTP_201_CREATED,out.model_dump(mode="json"),res.headers.get("Location"))
+    return note
+    
 
 @router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_note(note_id:UUID,service:NoteServiceDep) -> Response:
