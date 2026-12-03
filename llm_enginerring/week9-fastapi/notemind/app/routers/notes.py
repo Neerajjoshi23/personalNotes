@@ -2,11 +2,12 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Form, Query, Response, status,UploadFile
+from starlette.concurrency import run_in_threadpool
 
-from app.deps import NoteServiceDep
+from app.deps import NoteServiceDep ,SettingsDep
 from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
-
+from app.upload import check_suffix,decode_text, read_limited,note_from_text
 router = APIRouter(prefix="/api/v1/notes",tags=["notes"])
 
 @router.post("",status_code=status.HTTP_201_CREATED)
@@ -41,4 +42,21 @@ def update_note(note_id: UUID, body: NoteUpdate, service: NoteServiceDep) -> Not
     # only fields the client sent, and null means "no change"
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     note = service.update(note_id, changes)
+    return NoteOut.model_validate(note)
+
+@router.post("/upload", status_code=status.HTTP_201_CREATED)
+async def upload_note(
+    file : UploadFile,
+    settings: SettingsDep,
+    service: NoteServiceDep,
+    res: Response,
+    tags: Annotated[str, Form(max_length=400)]=""
+) -> NoteOut:
+    """Upload a .md or .txt file. The first '# heading' becomes the title; otherwise the file name. The rest is the body."""
+    check_suffix(file.filename)
+    raw = await read_limited(file, settings.max_upload_size)
+    decoded = decode_text(raw)
+    note_create = (note_from_text(decoded, file.filename, tags_csv=tags))
+    note = await run_in_threadpool(service.create, note_create)
+    res.headers["Location"] = f"/api/v1/notes/{note.id}"
     return NoteOut.model_validate(note)
