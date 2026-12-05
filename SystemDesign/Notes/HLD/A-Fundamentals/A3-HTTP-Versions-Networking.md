@@ -1,6 +1,6 @@
 # A3 · HTTP versions + networking: enough layers to make good trade-offs
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-05
 > **Used in:** Chat (#3), YouTube/Netflix (#6), API gateways, realtime systems, frontend performance, ChatGPT streaming (#24)
 
 ---

@@ -1,6 +1,6 @@
 # A4 · DNS, CDN, load balancer and proxy: the traffic-control layer
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-05
 > **Used in:** URL shortener (#1), YouTube/Netflix (#6), Instagram (#11), News feed (#4), API gateway/rate limiter (#2), global users follow-ups
 
 ---

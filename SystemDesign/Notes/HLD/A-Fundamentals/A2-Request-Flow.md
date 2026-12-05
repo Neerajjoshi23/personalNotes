@@ -1,6 +1,6 @@
 # A2 · Request flow: from browser click to database row and back
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-05
 > **Used in:** Every question; especially URL shortener (#1), Chat (#3), News feed (#4), YouTube (#6), Instagram (#11), frontend performance questions
 
 ---

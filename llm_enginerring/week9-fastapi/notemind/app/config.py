@@ -1,4 +1,6 @@
 # file: app/config.py
+import time
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -15,3 +17,14 @@ class Settings(BaseSettings):
     max_notes: int = Field(default=100, ge=1, le=10_000)
     llm_api_key: SecretStr | None = None           # used in Session 5
     logging_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    database_url: str = "postgresql+psycopg://notemind:notemind@localhost:5432/notemind"
+    db_echo: bool = False   # True = print every SQL statement (used in Topic 7)
+
+@lru_cache      
+def get_settings() -> Settings:
+    start = time.perf_counter() 
+    # Created once. If config values are invalid, this raises immediately at startup.
+    time.sleep(0.1)  # simulate a slow database
+    end = time.perf_counter()   
+    print(f"get_settings() took {end - start:.3f} seconds")
+    return Settings()

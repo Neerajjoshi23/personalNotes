@@ -60,6 +60,13 @@ class NoteOut(BaseModel):
     pinned: bool
     created_at: datetime
     updated_at: datetime
+    # file: app/schemas.py   (add to NoteOut)
+    @field_validator("tags", mode="before")
+    @classmethod
+    def tag_names(cls, v: list) -> list:
+        # ORM gives Tag objects; the in-memory version gave strings. Accept both.
+        return [t.name if hasattr(t, "name") else t for t in v]
+
 
 class Page[T](BaseModel):
     """A page of results. Page[NoteOut] is 'a page of notes' (Python 3.12 generic syntax)."""

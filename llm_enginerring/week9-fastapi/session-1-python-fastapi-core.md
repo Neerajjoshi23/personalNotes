@@ -1600,7 +1600,7 @@ Notice the slow work moved **outside** the lock. Holding a lock while waiting ma
 - [x] I ran the three `/demo` experiments and can explain the results table.
 - [x] I reproduced the race (more than 5 notes) and fixed it, and I can explain why the fix breaks with 2 workers.
 - [x] I answered interview questions 1, 2 and 6 aloud without looking.
-- [ ] I logged today's learnings in `progress.md` under "Week 9".
+- [x] I logged today's learnings in `progress.md` under "Week 9".
 
 ## Reading
 

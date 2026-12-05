@@ -8,8 +8,11 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi[standard]>=0.121.0",
+    "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.11.0",
+    "sqlalchemy>=2.0.44",
 ]
 
 [tool.uv]

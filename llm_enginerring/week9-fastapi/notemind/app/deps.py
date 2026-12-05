@@ -5,20 +5,9 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.idempotency import InMemoryIdempotencyStore
 from app.services.notes import InMemoryNoteRepo, NoteService
-
-
-@lru_cache
-def get_settings() -> Settings:
-    start = time.perf_counter() 
-    # Created once. If config values are invalid, this raises immediately at startup.
-    time.sleep(0.1)  # simulate a slow database
-    end = time.perf_counter()   
-    print(f"get_settings() took {end - start:.3f} seconds")
-    return Settings()
-
 
 # ONE permanent store instance locked to the process lifespan module-space
 _repo = InMemoryNoteRepo()

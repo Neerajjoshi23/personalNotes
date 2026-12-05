@@ -1390,13 +1390,13 @@ Like an onion: the last middleware added is the outermost, so it sees the reques
 
 ## Done when
 
-- [ ] 404, 405, 413, 422, 429 and 500 all return problem+json with `requestId`, and validation errors list `loc`/`msg`/`type` without `input`.
-- [ ] Every log line shows a request id; a safe incoming `X-Request-Id` is reused, an unsafe one is replaced.
-- [ ] Uploading `plan.md` creates "Weekend plan" with clean tags; binary, too large, wrong extension and bad UTF-8 files are rejected with clear errors.
-- [ ] The same Idempotency-Key replays the note (200), and a reused key with a different body gets 422.
-- [ ] I can explain preflight, `expose_headers`, and why CORS isn't security.
-- [ ] `uv run pytest -q` passes, and I added at least two tests of my own.
-- [ ] I answered interview questions 1, 2 and 4 aloud without notes.
+- [x] 404, 405, 413, 422, 429 and 500 all return problem+json with `requestId`, and validation errors list `loc`/`msg`/`type` without `input`.
+- [x] Every log line shows a request id; a safe incoming `X-Request-Id` is reused, an unsafe one is replaced.
+- [x] Uploading `plan.md` creates "Weekend plan" with clean tags; binary, too large, wrong extension and bad UTF-8 files are rejected with clear errors.
+- [x] The same Idempotency-Key replays the note (200), and a reused key with a different body gets 422.
+- [x] I can explain preflight, `expose_headers`, and why CORS isn't security.
+- [x] `uv run pytest -q` passes, and I added at least two tests of my own.
+- [x] I answered interview questions 1, 2 and 4 aloud without notes.
 
 ## Reading
 

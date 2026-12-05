@@ -70,9 +70,9 @@
 ### Phase 2: HLD (~Feb – Sep 2027)
 **Module A: Fundamentals**
 - [ ] A1 Delivery framework
-- [ ] A2 Request flow
-- [ ] A3 HTTP versions
-- [ ] A4 DNS/CDN/LB
+- [x] A2 Request flow
+- [x] A3 HTTP versions
+- [x] A4 DNS/CDN/LB
 - [ ] A5 Estimation
 - [ ] Numbers sheet (§7) memorised
 - [ ] A6 API design

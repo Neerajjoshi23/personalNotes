@@ -1060,6 +1060,41 @@ QUERY (every question)
 
 - ***
 
+### Week 9 — FastAPI Backend (NoteMind)
+
+**Folder:** `week9-fastapi/notemind/`  
+**Current status:** Sessions 1 & 2 completed — **now on Session 3** (`session-3-postgres-sqlalchemy.md`, 3rd of 9 sessions).
+
+| Session | Topic | Status | Notes |
+| --- | --- | --- | --- |
+| Session 1 | FastAPI core: Notes CRUD in memory, Pydantic, `Depends`, settings, lifespan, `def` vs `async def`, race condition | [x] | Completed 2026-12-05 |
+| Session 2 | Errors (`problem+json`), logging + request IDs, `.md`/`.txt` uploads, idempotency keys, CORS, first pytest suite | [x] | Completed 2026-12-05 |
+| Session 3 | Postgres in Docker, SQLAlchemy 2.0, Alembic, transactions, many-to-many tags, N+1 fix, `EXPLAIN` | [ ] | Up next |
+| Session 3.5 | SQL by hand in `psql` (36 exercises) | [ ] | |
+| Session 4 | Auth & security: users, Argon2, JWT, IDOR protection, login throttle | [ ] | |
+| Session 5 | Data correctness: ETag/`If-Match`, `FOR UPDATE`, `ON CONFLICT`, idempotency in Postgres, deadlocks | [ ] | |
+| Session 6 | AI streaming (SSE), 202 background jobs, timeouts, retries with jitter, quota, prompt injection | [ ] | |
+| Session 7 | Testing: real test DB with rollback, dependency overrides, fake AI, coverage, `ruff` | [ ] | |
+| Session 8 | Deploy & observability: JSON logs, liveness/readiness, Dockerfile, CI, Render, SLOs | [ ] | |
+
+**Key Learnings:**
+
+**Week 9 / Session 1 — FastAPI Core (NoteMind):**
+
+- **Project setup & app factory:** `uv` manages `pyproject.toml`, `uv.lock`, and `.venv`; `create_app()` builds the `FastAPI` instance with `lifespan` for startup/shutdown setup.
+- **Request journey (ASGI):** `uvicorn` parses HTTP into an ASGI `scope` → middleware stack → router match → Pydantic parameter/body validation (422 before handler runs) → `Depends` graph resolution → handler (`async def` on event loop vs `def` in worker threadpool) → `response_model` filtering → response.
+- **Pydantic contracts & layers:** Separate `NoteCreate` / `NoteUpdate` (`extra="forbid"`, `str_strip_whitespace=True`, `Field` length limits, `@field_validator` for tag normalization) from `NoteOut` (`from_attributes=True`). `PATCH` uses `model_dump(exclude_unset=True)` so omitted fields aren't overwritten. Code is split into router → service → repository.
+- **Settings & concurrency:** `pydantic-settings` (`BaseSettings` + `@lru_cache` `get_settings()`) fails fast on invalid env config and masks secrets with `SecretStr`. A check-then-act limit check (`count() >= max_notes` then `add()`) has a TOCTOU race under concurrent threads, fixed in-process by doing check + insert atomically inside `threading.Lock`.
+
+**Week 9 / Session 2 — Errors, Logging, Uploads, Idempotency, CORS & First Tests:**
+
+- **Unified error shape (RFC 9457):** One `problem()` builder returns `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and `requestId`. Four handlers (`AppError` subclasses like `NotFound`/`TooManyRequests`, `RequestValidationError` without echoing `input`, `StarletteHTTPException`, and `Exception` logging full traceback server-side) cover every failure mode.
+- **Request-scoped logging:** `request_id_middleware` validates incoming `X-Request-Id` against `[A-Za-z0-9._-]{1,64}` (or generates a new one), stores it in `request.state` and a `ContextVar`, and resets the `ContextVar` in `finally`. A `logging.Filter` injects `request_id` into every log record. Middleware wraps like an onion (last added = outermost, so `CORSMiddleware` is added last).
+- **Safe file uploads:** `POST /api/v1/notes/upload` reads in 64 KB chunks up to `max_upload_bytes` (413 if exceeded), ignores client `content_type`, strips folder traversal from filenames (`PureWindowsPath(name).name`), rejects NUL bytes and invalid UTF-8 (`utf-8-sig`), and validates the derived note through `NoteCreate`.
+- **Idempotency & CORS & tests:** `Idempotency-Key` hashes the request payload and replays the stored response (`200` + `Idempotent-Replayed: true`) for matching retries, or returns `422` if reused with a different body. CORS uses explicit origins and `expose_headers` (browser policy, not API security). First `pytest` suite uses `httpx.AsyncClient` + `ASGITransport` and `app.dependency_overrides` for isolated tests.
+
+---
+
 ## Overall Progress Summary
 
 | Week   | Status      | Completed Date |
@@ -1071,7 +1106,7 @@ QUERY (every question)
 | Week 5 | Completed   | 2026-10-11 (course), 2026-10-17 (TanStack RAG project reviewed) |
 | Week 6 | Deferred    | Not needed for the current path |
 | Week 7 | Deferred    | Not needed for the current path |
-| Week 9 | Next main block: FastAPI backend (NoteMind, 9 sessions) |  |
+| Week 9 | In Progress (Sessions 1–2 done; on Session 3) | Started 2026-12-05 |
 | Week 10 | LangGraph bridge, then the flagship |  |
 | Week 8 | Planned (after the flagship) |  |
 | Week 11 | LLM system design, 1–2 weeks before interviews |  |

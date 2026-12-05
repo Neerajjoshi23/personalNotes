@@ -1,0 +1,19 @@
+# file: docker-compose.yml
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: notemind
+      POSTGRES_PASSWORD: notemind      # local only; production uses a real secret
+      POSTGRES_DB: notemind
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notemind"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata: {}

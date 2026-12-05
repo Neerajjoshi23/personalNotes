@@ -2,14 +2,15 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from app.errors import install_error_handlers
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
+from app.errors import install_error_handlers
 from app.logging_setup import setup_logging
-from app.deps import get_settings
+from app.middleware import request_id_middleware
 from app.routers.demo import router as demo_route
 from app.routers.notes import router as notes_route
-from app.middleware import request_id_middleware
 
 log= logging.getLogger("NOTEMIND")
 
