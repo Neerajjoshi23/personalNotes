@@ -1,10 +1,11 @@
-import threading
-import time
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.errors import NotFound, TooManyRequests
+from app.models import Note, Tag
 from app.schemas import NoteCreate
 
 
@@ -19,77 +20,61 @@ class NoteLimitReached(TooManyRequests):
 class NoteNotFound(NotFound):
     def __init__(self, detail: str = "note not found") -> None:
         super().__init__(detail)
-@dataclass
-class Note:
-    """Our internal note. 
-    Session 3 replaces this with a database model."""
 
-    title: str
-    body: str = ""
-    tags: list[str] = field(default_factory=list)
-    pinned: bool = False
-    id: UUID = field(default_factory=uuid4)          # random id, safe to show in URLs
-    created_at: datetime = field(default_factory=now)
-    updated_at: datetime = field(default_factory=now)
-
-class InMemoryNoteRepo:
-    """Stores notes in a dict.
-     One instance per process, shared by all requests."""
-
-    def __init__(self):
-        self._notes:dict[UUID,Note]={}
-        self._lock=threading.Lock()
-    def add_if_below(self,newNote:Note, limit:int):
-        with self._lock:
-            if len(self._notes)>=limit:
-                return None
-            self._notes[newNote.id] = newNote
-        return newNote
-    def add(self,newNote:Note):
-        with self._lock:
-            self._notes[newNote.id]=newNote
-        return newNote
-
+class NoteRepo:
+    def __init__(self,db:Session):
+        self.db=db
+    def add(self,note:Note) -> None:
+        self.db.add(note)
+        
+    def delete(self,note:Note) -> Note:
+        self.db.delete(note)
+        return note
     def get(self,note_id:UUID)-> Note | None:
-        return self._notes.get(note_id)
+        return self.db.get(Note,note_id)
     def count(self) -> int:
-        with self._lock:
-            return len(self._notes)
-    def list(self, limit: int, offset: int, tag: str | None , pinned: bool | None,sort : str | None) -> list[Note]:
-        with self._lock:
-            notes = list(self._notes.values())   # copy, so sorting below is safe
+        return self.db.scalar(select(func.count(Note.id)).select_from(Note)) or 0
+    
+    def list_notes(self, limit: int, offset: int, tag: str | None,pinned: bool | None,sort: str | None) -> list[Note]:
+        stmt = (
+            select(Note)
+            .order_by(Note.pinned.desc(), Note.updated_at.desc() if sort in ("updated",None) else Note.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
         if tag:
-            notes = [n for n in notes if tag in n.tags]
+            stmt = stmt.join(Note.tags).where(Tag.name == tag)
         if pinned is not None:
-            notes = [n for n in notes if n.pinned == pinned]
-        # pinned first, then newest first
-        if sort is None or sort == "updated":
-            notes.sort(key=lambda n: (not n.pinned, -n.updated_at.timestamp()))
-        else :
-           notes.sort(key=lambda n: (not n.pinned, -n.created_at.timestamp()))
-        return notes[offset : offset + limit]
-    def delete(self,note_id:UUID):
-        with self._lock:
-            status=self._notes.pop(note_id,None)
-        return status is not None
+            stmt = stmt.where(Note.pinned == pinned)
+        return list(self.db.scalars(stmt))
 
-
+    def get_or_create_tags(self, names: list[str]) -> list[Tag]:
+        if not names:
+            return []
+        existing = {t.name: t for t in self.db.scalars(select(Tag).where(Tag.name.in_(names)))}
+        new = [Tag(name=n) for n in names if n not in existing]
+        self.db.add_all(new)   # inserted at the next flush/commit (race fixed in Session 5)
+        return sorted([*existing.values(), *new], key=lambda t: t.name)
 class NoteService:
     """The core engine rules of NoteMind.
 
     Enforces business logic validations entirely independent of HTTP.
     """
 
-    def __init__(self, repo: InMemoryNoteRepo, max_notes: int) -> None:
-        self.repo = repo
+    def __init__(self, db: Session, max_notes: int) -> None:
+        self.repo = NoteRepo(db)
+        self.db = db
         self.max_notes = max_notes
 
     def create(self, data: NoteCreate) -> Note:
-       time.sleep(0.1)  # simulate a slow database
-       node = self.repo.add_if_below(Note(title=data.title, body=data.body, tags=data.tags, pinned=data.pinned), self.max_notes)
-       if node is None:
-           raise NoteLimitReached(f"Cannot create more than {self.max_notes} notes")
-       return node
+        if self.repo.count() >= self.max_notes:   # check-then-act race again (fixed in Session 5)
+            raise NoteLimitReached()
+        note = Note(title=data.title, body=data.body, pinned=data.pinned,
+                    tags=self.repo.get_or_create_tags(data.tags))
+        self.repo.add(note)
+        self.db.commit()   # the moment it is really saved
+        return note
+        
     def get(self,id:UUID)-> Note|None:
         note = self.repo.get(id)
         if note is None:
@@ -98,19 +83,24 @@ class NoteService:
 
     def count(self)->int:
         return self.repo.count()
-    def list(self, limit: int, offset: int, tag: str | None, pinned: bool | None, sort: str | None) -> list[Note]:
-        return self.repo.list(limit, offset, tag, pinned, sort)
+    def list_notes(self, limit: int, offset: int, tag: str | None, pinned: bool | None, sort: str | None) -> list[Note]:
+        return self.repo.list_notes(limit, offset, tag, pinned, sort)
 
-    def delete(self, note_id: UUID) -> bool:
-        deleted = self.repo.delete(note_id)
-        if not deleted:
-            raise NoteNotFound()
+    def delete(self, note_id: UUID) -> Note:
+        note = self.get(note_id)
+        deleted = self.repo.delete(note)
+        self.db.commit()
         return deleted
     def update(self,note_id:UUID,changes:dict):
         note = self.get(note_id)
+        if note is None:
+            raise NoteNotFound()
+        if "tags" in changes:
+            changes["tags"] = self.repo.get_or_create_tags(changes["tags"])
         for key, value in changes.items():
             if hasattr(note, key):
                 setattr(note, key, value)
 
         note.updated_at = now()
+        self.db.commit()   # the moment it is really saved
         return note

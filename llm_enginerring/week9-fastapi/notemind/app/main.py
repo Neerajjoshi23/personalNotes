@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.db import get_engine
 from app.errors import install_error_handlers
 from app.logging_setup import setup_logging
 from app.middleware import request_id_middleware
@@ -21,6 +22,8 @@ async def lifespan(app:FastAPI)-> AsyncIterator[None]:
     setting = get_settings()
     log.warning(f"setting has been fetched : {setting}")
     yield
+    db_engine = get_engine()
+    db_engine.dispose()  # close all connections in the pool
     log.warning("Stoping the server")
     
     
