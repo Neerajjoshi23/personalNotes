@@ -5,6 +5,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -26,6 +27,7 @@ note_tags = Table(
     Base.metadata,
     Column("note_id", Uuid, ForeignKey("notes.id",ondelete="CASCADE"), primary_key=True),
     Column("tag_id", Integer, ForeignKey("tags.id",ondelete="CASCADE"), primary_key=True),
+    Index("ix_note_tags_tag_id", "tag_id"),
 )
 class Tag(Base):
     __tablename__ = "tags"
@@ -43,3 +45,4 @@ class Note(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow,
                                                  server_default=func.now())
     tags: Mapped[list[Tag]] = relationship("Tag", secondary="note_tags", order_by="Tag.name")
+    __table_args__ = (Index("ix_notes_pinned_updated", "pinned", "updated_at"),)

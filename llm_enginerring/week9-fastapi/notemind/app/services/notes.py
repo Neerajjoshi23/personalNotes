@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.errors import NotFound, TooManyRequests
 from app.models import Note, Tag
@@ -38,6 +38,7 @@ class NoteRepo:
     def list_notes(self, limit: int, offset: int, tag: str | None,pinned: bool | None,sort: str | None) -> list[Note]:
         stmt = (
             select(Note)
+            .options(selectinload(Note.tags))   
             .order_by(Note.pinned.desc(), Note.updated_at.desc() if sort in ("updated",None) else Note.created_at.desc())
             .limit(limit)
             .offset(offset)

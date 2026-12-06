@@ -2,14 +2,16 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Form, Header, Query, Response, status,UploadFile
+from fastapi import APIRouter, Form, Header, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from app.idempotency import validate_idempotency_key,hash_request
-from app.deps import NoteServiceDep ,SettingsDep,IdempotencyStoreDep
-from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
-from app.upload import check_suffix,decode_text, read_limited,note_from_text
+
+from app.deps import IdempotencyStoreDep, NoteServiceDep, SettingsDep
 from app.errors import Unprocessable
+from app.idempotency import hash_request, validate_idempotency_key
+from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
+from app.upload import check_suffix, decode_text, note_from_text, read_limited
+
 router = APIRouter(prefix="/api/v1/notes",tags=["notes"])
  
 @router.post("",status_code=status.HTTP_201_CREATED)
@@ -62,7 +64,7 @@ def list_notes(
     pinned: Annotated[bool | None, Query()] = None,
     sort: Annotated[Literal["created", "updated"] | None, Query()] = None,
 ) -> Page[NoteOut]:
-    notes = service.list(limit, offset, tag.lower() if tag else None, pinned, sort)
+    notes = service.list_notes(limit, offset, tag.lower() if tag else None, pinned, sort)
     return Page[NoteOut](items=[NoteOut.model_validate(n) for n in notes], limit=limit, offset=offset)
 
 @router.patch("/{note_id}")
