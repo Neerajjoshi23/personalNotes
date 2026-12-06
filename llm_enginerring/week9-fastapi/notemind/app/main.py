@@ -12,6 +12,7 @@ from app.logging_setup import setup_logging
 from app.middleware import request_id_middleware
 from app.routers.demo import router as demo_route
 from app.routers.notes import router as notes_route
+from app.routers.tags import router as tags_route
 
 log= logging.getLogger("NOTEMIND")
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(notes_route) 
     app.include_router(demo_route)
+    app.include_router(tags_route)
     @app.get("/health")
     def health() -> dict[str,str]:
         return {"status":"ok"}

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Generic, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -68,13 +69,20 @@ class NoteOut(BaseModel):
         return [t.name if hasattr(t, "name") else t for t in v]
 
 
-class Page[T](BaseModel):
-    """A page of results. Page[NoteOut] is 'a page of notes' (Python 3.12 generic syntax)."""
+T = TypeVar("T")
+
+
+class Page(BaseModel, Generic[T]):
+    """A page of results. Page[NoteOut] is 'a page of notes'."""
 
     items: list[T]
     limit: int
     offset: int
 
+class TagOut(BaseModel):
+    name: str
+    count: int
+    
 if __name__ == "__main__":
     n1=NoteCreate(title="  Groceries  ", tags=["Food", " food ", "HOME"])
     # title='Groceries' body='' tags=['food', 'home'] pinned=False
@@ -86,5 +94,3 @@ if __name__ == "__main__":
     n2=NoteUpdate(title="New").model_dump(exclude_unset=True)   # {'title': 'New'}  (section 5 uses this)
     print(n2)   
 
-
-     
