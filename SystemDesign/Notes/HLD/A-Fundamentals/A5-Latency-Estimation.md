@@ -1,6 +1,6 @@
 # A5 · Latency estimation: back-of-the-envelope maths that justifies architecture
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-07
 > **Used in:** Every HLD question; especially URL shortener (#1), Chat (#3), News feed (#4), YouTube (#6), Web crawler (#7), Ad click aggregator (#20)
 
 ---

@@ -1,6 +1,6 @@
 # A6 · API design: interfaces interviewers can believe in
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-07
 > **Used in:** Every HLD question; especially URL shortener (#1), Rate limiter (#2), Chat (#3), News feed (#4), Payment (#16), ChatGPT (#24)
 
 ---

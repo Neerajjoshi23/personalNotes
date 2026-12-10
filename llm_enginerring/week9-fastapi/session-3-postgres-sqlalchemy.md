@@ -1040,13 +1040,13 @@ Offset (`LIMIT 20 OFFSET 4000`) is simple and allows jumping to any page, but th
 
 ## Done when
 
-- [ ] Postgres runs in Docker, and I can open `psql` and inspect tables with `\dt` and `\d`.
-- [ ] Notes and tags are stored in Postgres and survive a server restart; the API responses look exactly like before.
-- [ ] I created, reviewed, applied and rolled back a migration, and I can explain what autogenerate misses.
-- [ ] I proved "all or nothing" with the `boom` experiment.
-- [ ] I saw the N+1 in the SQL log (1+N SELECTs) and fixed it (2 SELECTs).
-- [ ] I measured the list query on 200k rows before and after the index and can read both `EXPLAIN ANALYZE` plans.
-- [ ] I answered interview questions 2, 3 and 5 aloud without notes.
+- [x] Postgres runs in Docker, and I can open `psql` and inspect tables with `\dt` and `\d`.
+- [x] Notes and tags are stored in Postgres and survive a server restart; the API responses look exactly like before.
+- [x] I created, reviewed, applied and rolled back a migration, and I can explain what autogenerate misses.
+- [x] I proved "all or nothing" with the `boom` experiment.
+- [x] I saw the N+1 in the SQL log (1+N SELECTs) and fixed it (2 SELECTs).
+- [x] I measured the list query on 200k rows before and after the index and can read both `EXPLAIN ANALYZE` plans.
+- [x] I answered interview questions 2, 3 and 5 aloud without notes.
 
 ## Reading
 

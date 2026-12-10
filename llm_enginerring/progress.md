@@ -1063,14 +1063,14 @@ QUERY (every question)
 ### Week 9 — FastAPI Backend (NoteMind)
 
 **Folder:** `week9-fastapi/notemind/`  
-**Current status:** Sessions 1 & 2 completed — **now on Session 3** (`session-3-postgres-sqlalchemy.md`, 3rd of 9 sessions).
+**Current status:** Sessions 1–3 completed — **now on Session 3.5** (`session-3.5-sql-by-hand.md`, 4th of 9 sessions).
 
 | Session | Topic | Status | Notes |
 | --- | --- | --- | --- |
 | Session 1 | FastAPI core: Notes CRUD in memory, Pydantic, `Depends`, settings, lifespan, `def` vs `async def`, race condition | [x] | Completed 2026-12-05 |
 | Session 2 | Errors (`problem+json`), logging + request IDs, `.md`/`.txt` uploads, idempotency keys, CORS, first pytest suite | [x] | Completed 2026-12-05 |
-| Session 3 | Postgres in Docker, SQLAlchemy 2.0, Alembic, transactions, many-to-many tags, N+1 fix, `EXPLAIN` | [ ] | Up next |
-| Session 3.5 | SQL by hand in `psql` (36 exercises) | [ ] | |
+| Session 3 | Postgres in Docker, SQLAlchemy 2.0, Alembic, transactions, many-to-many tags, N+1 fix, `EXPLAIN` | [x] | Completed 2026-12-10 |
+| Session 3.5 | SQL by hand in `psql` (36 exercises) | [ ] | Up next |
 | Session 4 | Auth & security: users, Argon2, JWT, IDOR protection, login throttle | [ ] | |
 | Session 5 | Data correctness: ETag/`If-Match`, `FOR UPDATE`, `ON CONFLICT`, idempotency in Postgres, deadlocks | [ ] | |
 | Session 6 | AI streaming (SSE), 202 background jobs, timeouts, retries with jitter, quota, prompt injection | [ ] | |
@@ -1079,19 +1079,139 @@ QUERY (every question)
 
 **Key Learnings:**
 
-**Week 9 / Session 1 — FastAPI Core (NoteMind):**
+**Week 9 / Session 1 — FastAPI Core, Validation, Concurrency & Settings:**
 
-- **Project setup & app factory:** `uv` manages `pyproject.toml`, `uv.lock`, and `.venv`; `create_app()` builds the `FastAPI` instance with `lifespan` for startup/shutdown setup.
-- **Request journey (ASGI):** `uvicorn` parses HTTP into an ASGI `scope` → middleware stack → router match → Pydantic parameter/body validation (422 before handler runs) → `Depends` graph resolution → handler (`async def` on event loop vs `def` in worker threadpool) → `response_model` filtering → response.
-- **Pydantic contracts & layers:** Separate `NoteCreate` / `NoteUpdate` (`extra="forbid"`, `str_strip_whitespace=True`, `Field` length limits, `@field_validator` for tag normalization) from `NoteOut` (`from_attributes=True`). `PATCH` uses `model_dump(exclude_unset=True)` so omitted fields aren't overwritten. Code is split into router → service → repository.
-- **Settings & concurrency:** `pydantic-settings` (`BaseSettings` + `@lru_cache` `get_settings()`) fails fast on invalid env config and masks secrets with `SecretStr`. A check-then-act limit check (`count() >= max_notes` then `add()`) has a TOCTOU race under concurrent threads, fixed in-process by doing check + insert atomically inside `threading.Lock`.
+1. **Architecture & App Factory**
+   - **App Factory (`create_app() -> FastAPI`):** Build the app inside a factory function rather than at module import time—makes testing with isolated configs and dependencies effortless.
+   - **Layered Boundaries:** Router (HTTP status codes, headers, query/path params, Pydantic I/O) → Service (domain rules, limits, transactions) → Repo (storage queries). Routers never touch DB sessions directly; services never raise `HTTPException`.
+   - **API Versioning & Health:** Mount endpoints under `/api/v1/...` from day one; keep `/health` unversioned and lightweight for load balancer probes.
 
-**Week 9 / Session 2 — Errors, Logging, Uploads, Idempotency, CORS & First Tests:**
+2. **Pydantic v2 Validation & Schema Separation**
+   - **Separate Schemas per Role:** Never reuse one model for everything:
+     - `NoteCreate` (strict required fields + defaults)
+     - `NoteUpdate` (all `Optional[...] = None` for partial `PATCH` updates)
+     - `NoteOut` (`model_config = ConfigDict(from_attributes=True)` to serialize ORM objects cleanly)
+     - `Page[T]` (generic envelope `{items, limit, offset}` for future-proof pagination metadata).
+   - **Partial Update Pattern (`PATCH`):** Always use `payload.model_dump(exclude_unset=True)`—distinguishes "client omitted `pinned`" from "client explicitly sent `pinned: null`" (`exclude_none=True` would wrongly block clearing nullable fields).
+   - **Validators (`@field_validator`):** Normalize inputs at the boundary (e.g., `title.strip()`, lowercase/deduplicate tags while preserving order) so business logic receives clean canonical data.
+   - **Pydantic v2 Gotcha:** Default values are not validated unless `validate_default=True` is set; mutable defaults (`list`) work safely in Pydantic v2 (`Field(default_factory=list)` is still best practice).
 
-- **Unified error shape (RFC 9457):** One `problem()` builder returns `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and `requestId`. Four handlers (`AppError` subclasses like `NotFound`/`TooManyRequests`, `RequestValidationError` without echoing `input`, `StarletteHTTPException`, and `Exception` logging full traceback server-side) cover every failure mode.
-- **Request-scoped logging:** `request_id_middleware` validates incoming `X-Request-Id` against `[A-Za-z0-9._-]{1,64}` (or generates a new one), stores it in `request.state` and a `ContextVar`, and resets the `ContextVar` in `finally`. A `logging.Filter` injects `request_id` into every log record. Middleware wraps like an onion (last added = outermost, so `CORSMiddleware` is added last).
-- **Safe file uploads:** `POST /api/v1/notes/upload` reads in 64 KB chunks up to `max_upload_bytes` (413 if exceeded), ignores client `content_type`, strips folder traversal from filenames (`PureWindowsPath(name).name`), rejects NUL bytes and invalid UTF-8 (`utf-8-sig`), and validates the derived note through `NoteCreate`.
-- **Idempotency & CORS & tests:** `Idempotency-Key` hashes the request payload and replays the stored response (`200` + `Idempotent-Replayed: true`) for matching retries, or returns `422` if reused with a different body. CORS uses explicit origins and `expose_headers` (browser policy, not API security). First `pytest` suite uses `httpx.AsyncClient` + `ASGITransport` and `app.dependency_overrides` for isolated tests.
+3. **REST Semantics & HTTP Contracts**
+   - **Status Codes & Headers:**
+     - `POST` create → `201 Created` + `Location: /api/v1/notes/{id}` header.
+     - `GET` / `PATCH` → `200 OK` (`404 Not Found` if missing).
+     - `DELETE` → `204 No Content` (empty body).
+     - Validation failure → `422 Unprocessable Content`.
+   - **Query Parameter Guardrails:** Enforce `Query(default=20, ge=1, le=100)` on `limit` and `Literal["updated", "created"]` on `sort` so clients cannot request `limit=1000000` or inject arbitrary sort strings.
+
+4. **FastAPI Concurrency Model (`async def` vs `def`) — High-Frequency Interview Topic**
+   - **`async def` endpoints:** Run directly on the single-threaded `asyncio` event loop. Only use `await` for non-blocking async I/O (`httpx.AsyncClient`, `asyncpg`, `await file.read()`).
+     - **Critical Trap:** Calling blocking I/O (`time.sleep()`, synchronous SQLAlchemy `db.execute()`, `requests.get()`) inside `async def` freezes the entire event loop, stalling every concurrent user!
+   - **`def` (sync) endpoints:** FastAPI automatically offloads them to AnyIO's external worker threadpool (default 40 threads) so blocking DB/disk calls do not block the event loop.
+   - **Bridging Blocking Work Inside `async def`:** Use `await run_in_threadpool(blocking_fn, ...)` (e.g., running sync `service.create()` after `await file.read()` in an async upload endpoint).
+
+5. **Configuration (`pydantic-settings`) & Dependency Injection**
+   - **Typed Settings (`BaseSettings`):** Load from `.env` + environment variables (`model_config = SettingsConfigDict(env_prefix="NOTEMIND_", env_file=".env")`), cache with `@lru_cache` on `get_settings()`, and override via `app.dependency_overrides[get_settings]` in tests.
+   - **`Annotated` + `Depends`:** Define reusable type aliases (`SettingsDep = Annotated[Settings, Depends(get_settings)]`, `NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]`) to eliminate signature boilerplate and keep routes testable.
+
+**Week 9 / Session 2 — Errors, Middleware, Uploads, Idempotency & Lifespan:**
+
+1. **Standardized Errors (RFC 9457 Problem Details)**
+   - **Why RFC 9457 (`application/problem+json`):** Every error—whether raised by your domain, FastAPI routing (`404`/`405`), Pydantic (`422`), or an unhandled crash (`500`)—returns one consistent JSON shape: `{type, title, status, detail, instance, requestId, errors?}`.
+   - **Domain Exception Hierarchy:** Raise clean domain exceptions in Service (`NotFound`, `TooManyRequests`, `Unprocessable`, `PayloadTooLarge`, `Conflict`), and map them to HTTP responses in one central exception-handler module (`app/errors.py`).
+   - **Security Rule on 500s:** Log the full traceback server-side with `request_id`, but return a generic `"internal server error"` message to the client—never leak stack traces, SQL queries, or file paths.
+
+2. **ASGI Middleware & Request Tracing**
+   - **Execution Order (Onion Model):** Middleware wraps requests in LIFO order (last registered runs outermost on request, innermost on response).
+   - **Request ID Propagation (`X-Request-ID`):**
+     - Accept incoming `X-Request-ID` if valid/safe, otherwise generate `uuid4().hex`.
+     - Store it in a `contextvars.ContextVar` (NOT a global variable or thread-local—`ContextVar` isolates values across concurrent async tasks and threadpool hops).
+     - Attach a custom `logging.Filter` so every log line (access logs, service logs, SQL logs) automatically includes `[request_id]`, and echo `X-Request-ID` back in the response header.
+   - **CORS Gotcha:** `allow_origins=["*"]` combined with `allow_credentials=True` is rejected by browsers per the Fetch spec—always list explicit origins when credentials/cookies are enabled.
+
+3. **Safe File Uploads (`multipart/form-data`)**
+   - **Never Trust Client Headers:** `file.content_type` and `file.filename` are attacker-controlled.
+   - **4-Layer Defense (`app/upload.py`):**
+     1. **Extension Allowlist:** Check `Path(filename).suffix.lower() in {".md", ".txt"}` (`422` otherwise).
+     2. **Path Traversal Protection:** Never use raw `file.filename` on disk; extract `Path(filename).stem` safely when deriving fallback titles.
+     3. **Chunked Size Cap (Prevent OOM):** Never call `await file.read()` unbounded—read in 64 KB chunks (`await file.read(65536)`), track total bytes, and abort with `413 Payload Too Large` the instant `total > max_upload_size`.
+     4. **Content Sniffing:** Reject binary files spoofed as `.md`/`.txt` by checking for NUL bytes (`b"\x00" in data`) and strict UTF-8 decoding (`data.decode("utf-8")` → `422` on `UnicodeDecodeError`).
+
+4. **Idempotency Keys (`Idempotency-Key` Header)**
+   - **Why Needed:** Network timeouts cause clients to retry `POST /api/v1/notes`. Without idempotency, retries create duplicate resources.
+   - **How It Works:**
+     1. Client sends `Idempotency-Key: <unique-key>`.
+     2. Compute a deterministic SHA-256 fingerprint (`hash_request`) of `(method, path, canonical_json_body)`.
+     3. Key unseen: Execute request, store `(key, request_hash, status_code, response_body, created_at)` with a TTL, and return `201 Created`.
+     4. Key seen + same `request_hash`: Replay the exact stored `(status_code, response_body)` without re-running `service.create()`.
+     5. Key seen + different `request_hash`: Return `422` / `409 Conflict` (prevents accidental key reuse across different payloads).
+   - **Production Concurrency Caveat:** An in-memory dict works for single-process dev, but fails across multiple workers/restarts and under simultaneous duplicate requests. In production, store idempotency records in Redis (`SET NX` + TTL) or a Postgres table with a `UNIQUE` key + an `"in-progress"` lock state so two concurrent retries don't race past the check simultaneously.
+
+5. **Application Lifespan (`@asynccontextmanager`)**
+   - Replaces deprecated `@app.on_event("startup")` / `"shutdown"`.
+   - Code before `yield` runs once at startup (validate settings, verify DB connectivity, warm resources); code after `yield` runs cleanly on shutdown (dispose DB engine pool, flush telemetry).
+
+**Week 9 / Session 3 — Database Layer (Postgres, SQLAlchemy & Alembic):**
+
+1. **Architecture & Connection Management**
+   - **3-Layer Separation:** Router (HTTP/schemas) → Service (business rules + `commit()`/`rollback()`) → Repo (pure SQLAlchemy queries + `flush()`).
+   - **Engine & Pool (`app/db.py`):**
+     - `create_engine(..., pool_pre_ping=True)` tests stale connections before checkout so dropped DB connections don't crash requests.
+     - `pool_size` (steady connections) + `max_overflow` (burst connections) bound total DB load.
+     - `SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)` prevents attribute reload errors after `commit()`.
+   - **Session Lifecycle (`get_db`):** One `Session` per request via `yield db` inside `try` / `except` (`rollback`) / `finally` (`close`). Read-only `GET` requests end with `ROLLBACK` on close to return a clean connection to the pool.
+   - **Startup Readiness (`lifespan`):** Run `SELECT 1` during app startup so misconfigured credentials or unreachable Postgres fail fast before serving traffic.
+
+2. **ORM Models, Types & Constraints (`app/models.py`)**
+   - **SQLAlchemy 2.0 Style:** `Mapped[T]` + `mapped_column(...)` for full static type checking.
+   - **Production Column Types:**
+     - `UUID` (`default=uuid4`) — safe to generate in Python before DB insert; avoids sequential ID scraping.
+     - `DateTime(timezone=True)` (`TIMESTAMPTZ`) — always store UTC (`datetime.now(UTC)` + `server_default=func.now()`).
+     - `Text` vs `String(n)` — in Postgres, `TEXT` and `VARCHAR(n)` share the exact same underlying storage; use `String(n)` only when enforcing a hard DB-level length limit.
+   - **Many-to-Many (`notes` ↔ `tags` via `note_tags`):**
+     - Association table `note_tags(note_id, tag_id)` with composite PK `(note_id, tag_id)` + `ondelete="CASCADE"`.
+     - **Trap:** Postgres automatically indexes `PRIMARY KEY` and `UNIQUE` constraints, NOT `ForeignKey` columns—always index the right-hand FK (`Index("ix_note_tags_tag_id", "tag_id")`) for reverse lookups (`WHERE tag = 'food'`).
+
+3. **Migrations (Alembic)**
+   - **Golden Rule:** Never use `Base.metadata.create_all()` in production—every schema change is a versioned migration (`alembic revision --autogenerate` → inspect/edit → `alembic upgrade head`).
+   - **What `autogenerate` Misses / Breaks:**
+     - **Column Renames:** Sees `drop_column` + `add_column` (destroys data) → fix manually with `op.alter_column(..., new_column_name=...)`.
+     - **Data Backfills & Constraints:** Adding `NOT NULL` to an existing table requires: add nullable → backfill rows → `alter_column(..., nullable=False)`.
+     - **Zero-Downtime Indexes:** `CREATE INDEX` locks writes (`SHARE` lock); use `CREATE INDEX CONCURRENTLY` (`postgresql_concurrently=True` inside `autocommit_block()`).
+
+4. **Query Mechanics, Joins & N+1 Prevention**
+   - **N+1 Problem & `selectinload`:**
+     - Lazy-loading `note.tags` in a loop fires 1 query for notes + N queries for tags.
+     - `.options(selectinload(Note.tags))` batches all child rows into 1 extra query (`WHERE note_tags.note_id IN (...)`) — 2 queries total regardless of page size.
+     - Single-row fetch (`GET /notes/{id}`) has N = 1, so lazy vs `selectinload` both execute 2 queries.
+   - **Join Rules (`INNER` vs `LEFT`):**
+     - `LEFT JOIN` = `LEFT OUTER JOIN` (identical in Postgres).
+     - **Filter Placement Trap:** Filtering a `LEFT JOIN`ed table in `WHERE` turns it into an `INNER JOIN` (drops `NULL` rows). Put right-table conditions inside `ON` (`LEFT JOIN notes ON ... AND notes.archived_at IS NULL`) and count a right-table column (`COUNT(notes.id)`, not `COUNT(*)`) so unmatched rows return 0 instead of 1.
+   - **Relational Division ("Notes with BOTH tags A and B"):**
+     - `WHERE tag IN ('work', 'ideas') GROUP BY note_id HAVING COUNT(DISTINCT tag) = 2`.
+
+5. **Postgres Storage Internals & Indexing (`EXPLAIN ANALYZE`)**
+   - **Heap vs Clustered B+ Tree (Postgres vs MySQL InnoDB):**
+     - **PostgreSQL:** Main table is an unsorted Heap of 8 KB pages (Line Pointers/Slots grow down from top; row Tuples grow up from bottom). Every index—including `PRIMARY KEY`—is a separate B+ tree whose leaf nodes store `(indexed_keys, ctid)` pointing directly to `(page_number, slot_number)`.
+     - **MySQL InnoDB:** Table itself is the Primary Key B+ tree; secondary indexes store the PK and do 2 tree lookups.
+     - **TOAST:** Columns > ~2 KB are compressed, chunked into ~2 KB slices in a side `pg_toast` table, and replaced with an 18-byte pointer in the 8 KB Heap page.
+     - **HOT Updates (Heap-Only Tuples):** Updating a non-indexed column on the same 8 KB page updates only the page's internal slot pointer—zero index writes needed.
+   - **Composite Index Rules (Leftmost Prefix & ESR):**
+     - Index `(A, B)` sorts by `A` first, then `B` within each `A` bucket. Helps `(A)` and `(A, B)`, not `(B)` alone.
+     - Doubly linked B+ tree leaves support both forward (`ASC`) and backward (`DESC`) scans (`Index Scan Backward`).
+     - **ESR Rule (Equality → Sort → Range):** Put `=` filters first, `ORDER BY` columns second, and `>` / `<` range filters last (a range filter spans multiple buckets, breaking sort order for columns to its right).
+   - **Partial Indexes (`postgresql_where`):**
+     - `Index("ix_notes_active_pinned_updated", "pinned", "updated_at", postgresql_where=text("archived_at IS NULL"))` excludes soft-deleted rows—smaller index, fits in RAM, zero bloat from archived rows. Query `WHERE` must include `archived_at IS NULL` to trigger it.
+   - **Scan Types in `EXPLAIN ANALYZE`:**
+     - **Seq Scan:** Reads whole table (cheaper on tiny tables or when fetching >10–15% of rows).
+     - **Index Scan:** Walks B+ tree → jumps to Heap via `ctid` (best for small `LIMIT`).
+     - **Index-Only Scan:** All requested columns live inside the index (0 Heap visits).
+     - **Bitmap Index/Heap Scan:** Builds an in-memory page bitmap for medium-large matches so Heap pages are read once in sequential disk order.
+     - Always run `ANALYZE` after bulk loads so planner statistics reflect actual row counts.
+
+6. **Keyset Pagination (`WHERE updated_at < :before`)**
+   - **OFFSET Problems:** `OFFSET 100000` still scans/discards 100,000 rows ($O(\text{offset} + \text{limit})$) and skips/duplicates rows if items are inserted or deleted while paginating.
+   - **Keyset Fix:** `WHERE updated_at < :before ORDER BY updated_at DESC LIMIT 20` jumps straight to `:before` in the B+ tree ($O(\log N + \text{limit})$). Use a tie-breaker tuple `(updated_at, id) < (:ts, :id)` when timestamps can collide.
 
 ---
 
@@ -1106,7 +1226,7 @@ QUERY (every question)
 | Week 5 | Completed   | 2026-10-11 (course), 2026-10-17 (TanStack RAG project reviewed) |
 | Week 6 | Deferred    | Not needed for the current path |
 | Week 7 | Deferred    | Not needed for the current path |
-| Week 9 | In Progress (Sessions 1–2 done; on Session 3) | Started 2026-12-05 |
+| Week 9 | In Progress (Sessions 1–3 done; on Session 3.5) | Started 2026-12-05 |
 | Week 10 | LangGraph bridge, then the flagship |  |
 | Week 8 | Planned (after the flagship) |  |
 | Week 11 | LLM system design, 1–2 weeks before interviews |  |

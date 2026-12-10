@@ -73,9 +73,9 @@
 - [x] A2 Request flow
 - [x] A3 HTTP versions
 - [x] A4 DNS/CDN/LB
-- [ ] A5 Estimation
+- [x] A5 Estimation
 - [ ] Numbers sheet (§7) memorised
-- [ ] A6 API design
+- [x] A6 API design
 - [ ] A7 Scaling basics
 - [ ] Q#1 URL shortener
 
