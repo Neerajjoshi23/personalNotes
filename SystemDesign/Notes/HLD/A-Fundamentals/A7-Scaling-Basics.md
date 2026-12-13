@@ -1,6 +1,6 @@
 # A7 · Scaling basics: the zero-to-millions story every design reuses
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-12
 > **Used in:** Every HLD question; especially URL shortener (#1), News feed (#4), Dropbox (#5), YouTube (#6), Instagram (#11), KV store (#10)
 
 ---

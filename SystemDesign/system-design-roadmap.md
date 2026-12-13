@@ -76,13 +76,13 @@
 - [x] A5 Estimation
 - [ ] Numbers sheet (§7) memorised
 - [x] A6 API design
-- [ ] A7 Scaling basics
-- [ ] Q#1 URL shortener
+- [x] A7 Scaling basics
+- [x] Q#1 URL shortener
 
 **Module B: Data** (DDIA chapter numbers are 1st ed., the copy in the Books folder)
-- [ ] B1 Data models
-- [ ] B2 Indexes
-- [ ] B3 Transactions
+- [x] B1 Data models
+- [x] B2 Indexes
+- [x] B3 Transactions
 - [ ] B4 Replication
 - [ ] B5 Sharding
 - [ ] B6 Consistent hashing

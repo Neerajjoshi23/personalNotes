@@ -1,6 +1,6 @@
 # B3 · Transactions + Isolation: correctness when requests collide
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-13
 > **Used in:** Booking (#8), Payment (#16), Flash sale (#18), E-commerce checkout, inventory, wallets, rate limiter state (#2), any "two users clicked at the same time" follow-up.
 
 ---
@@ -328,11 +328,96 @@ Store `(merchant_id, idempotency_key)` under a unique constraint with the reques
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### 1. ACID Properties Under the Hood
+* **Atomicity (*All or Nothing*):** If a multi-step transaction fails partway through, the database rolls back partial changes via Undo Logs / MVCC tuple visibility so invariants never break.
+* **Consistency (*Rules Always Hold*):** Schema constraints (`UNIQUE`, `FOREIGN KEY`, `CHECK`) remain valid across every committed transaction.
+* **Isolation (*Concurrent Users Don't Corrupt Each Other*):** Governs what intermediate or concurrent changes transactions can observe while running simultaneously.
+* **Durability (*Survives Crashes & Power Loss*):** Committed changes are flushed to the **Write-Ahead Log (WAL)** on disk before returning `OK` to the client.
 
-**One thing I'd have got wrong before reading this:**
+### 2. The Lost Update Anomaly (Read-Modify-Write Race)
+* Under PostgreSQL's default **`READ COMMITTED`** isolation level, a standard `SELECT` acquires **no row lock**—it simply reads the latest committed value.
+* **How It Fails:**
+  1. `Tx A` and `Tx B` both read `balance = 1000` (or `seat_status = 'AVAILABLE'`).
+  2. `Tx A` computes `1000 - 300 = 700` in application code, writes `700`, and commits.
+  3. `Tx B` computes `1000 + 100 = 1100` from its stale read, writes `1100`, and commits—silently overwriting `Tx A`'s update.
+
+### 3. Preventing Lost Updates: Locking & Atomic Updates
+
+| Strategy | How It Works | Best When... |
+| :--- | :--- | :--- |
+| **Atomic SQL Update** (`SET balance = balance + 100`) | Pushes the read-modify-write into a single SQL statement; the database serializes row updates internally. | Simple counters/balances where no application-level branching logic is needed between read and write. |
+| **Pessimistic Locking** (`SELECT ... FOR UPDATE`) | Acquires an **exclusive row lock** on read. Competing transactions block in a FIFO queue until the lock holder commits or rolls back. | **High contention on the same row** (flash sales, last ticket, hot merchant wallets) where collisions are frequent and retrying is costly. |
+| **Optimistic Locking** (`WHERE version = old_ver`) | Reads without locks; updates conditionally (`SET ..., version = version + 1 WHERE id = ? AND version = old_ver`). If `0 rows updated`, retry or abort. | **Low contention per row** (profile edits, document updates) where collisions are rare and holding DB locks across app logic hurts throughput. |
+
+### 4. Production Concurrency Pitfalls & Architectural Fixes
+
+#### A. Preventing Starvation Under Optimistic Locking
+* Under heavy contention on a single hot row, optimistic `version` retries can cause slower threads to repeatedly lose and starve.
+* **Fixes:**
+  1. Switch hot rows to **Pessimistic Locking (`SELECT ... FOR UPDATE`)** so PostgreSQL orders waiters in a fair FIFO queue.
+  2. Use **Exponential Backoff + Random Jitter** with a `max_retries` cap to desynchronize competing retries.
+  3. Route updates for the same key (e.g., `wallet_id`) to a **Single-Writer Partitioned Queue** (Kafka / actor partition) for lock-free sequential processing.
+
+#### B. Dirty Reads & Premature Side Effects Before `COMMIT`
+* **Dirty Read:** Reading uncommitted rows from another transaction that might later `ROLLBACK` (impossible in PostgreSQL, which maps `READ UNCOMMITTED` to `READ COMMITTED`, but possible in SQL Server `WITH (NOLOCK)` or MySQL `READ UNCOMMITTED`).
+* **Architectural Rule (Never Mix Uncommitted DB State with External Side Effects):**
+  * Never create folders/files, send webhooks, or trigger status pollers before the database transaction has durably committed.
+  * **Clean Pattern:** Perform file/folder staging first -> run a short atomic DB `UPDATE ... SET status = 'COMPLETED'; COMMIT;` -> let pollers query committed rows via `READ COMMITTED`.
+
+### 5. How PostgreSQL Implements MVCC (`xmin` & `xmax`)
+* PostgreSQL never overwrites rows in-place; updates insert a new row version (**tuple**) on the Heap page:
+  * **`xmin`:** Transaction ID that created this tuple version.
+  * **`xmax`:** Transaction ID that updated/deleted this tuple version (`0` if still active).
+* When `Tx 105` updates a row and has not committed yet, a concurrent reader (`Tx 106`) ignores the uncommitted tuple (`xmin = 105`) and reads the prior committed version (`xmin = 100, xmax = 105`).
+* **Result:** Readers **never block** writers, writers **never block** readers, and Dirty Reads are prevented without read locks.
+
+### 6. Isolation Levels Comparison
+
+| Isolation Level | Snapshot Behavior | Prevents Dirty Read? | Prevents Non-Repeatable Read & Lost Update? | Prevents Write Skew & Phantom Reads? |
+| :--- | :--- | :---: | :---: | :---: |
+| **`READ COMMITTED`** *(Postgres Default)* | Takes a fresh MVCC snapshot **before each query** inside the transaction. | Yes | No | No |
+| **`REPEATABLE READ`** *(Snapshot Isolation)* | Takes **one frozen MVCC snapshot** when the transaction begins; aborts concurrent updates to the *same* row. | Yes | Yes | No |
+| **`SERIALIZABLE`** *(SSI — Serializable Snapshot Isolation)* | Tracks read predicates (`SIRead` locks) and aborts transactions on read-write dependency cycles at commit time. | Yes | Yes | Yes |
+
+### 7. Write Skew & Phantom Reads
+
+#### A. Write Skew (Multi-Row Invariant Violation)
+* **Definition:** Two concurrent transactions under `REPEATABLE READ` read the **same set of rows**, decide it is safe to proceed, and then update **different rows**, breaking a cross-row business rule.
+* **Classic Example (On-Call Doctors):** Policy requires `COUNT(on_call = true) >= 1`. Both Dr. Alice and Dr. Bob see `COUNT = 2` under `REPEATABLE READ`; Alice updates Alice's row (`on_call = false`) and Bob updates Bob's row (`on_call = false`). Both commit, leaving **0 doctors on call**.
+* **Fixes:** Use **`SERIALIZABLE`** isolation, or lock all checked rows upfront via **`SELECT ... FOR UPDATE`**.
+
+#### B. Phantom Reads (Missing Rows Cannot Be Row-Locked)
+* **Definition:** Checking for the *absence* of rows in a range (`SELECT COUNT(*) FROM bookings WHERE room_id = 'A' AND start_time < '11:00' AND end_time > '10:00'`).
+* **Why `SELECT ... FOR UPDATE` Fails:** When `COUNT(*) == 0`, there are **zero existing rows to lock**—so two concurrent transactions both see `0` and both `INSERT` overlapping bookings.
+* **Fixes:**
+  1. **`SERIALIZABLE` (SSI):** Places predicate `SIRead` locks on the queried index range and aborts the second conflicting `INSERT` at commit time (`ERROR: could not serialize access due to read/write dependencies`).
+  2. **Schema-Level Exclusion Constraint (PostgreSQL):**
+     ```sql
+     ALTER TABLE bookings
+     ADD CONSTRAINT no_overlapping_bookings
+     EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&);
+     ```
+
+### 8. `UNIQUE` & Partial Unique Indexes as Atomic Concurrency Control
+
+Application-level `SELECT`-then-`INSERT` checks fail under concurrency because two pods can both see "no row yet" simultaneously. Pushing uniqueness into PostgreSQL's B+ Tree makes conflict detection atomic.
+
+#### A. Idempotent Payments
+```sql
+CREATE UNIQUE INDEX uniq_idempotency
+ON payment_requests (merchant_id, idempotency_key);
+```
+1. **Insert First, Do Not `SELECT` First:** Incoming requests immediately `INSERT` a `'PROCESSING'` row with `(merchant_id, idempotency_key, payload_hash)` and **`COMMIT` it before calling the external payment gateway** (Razorpay/Stripe).
+2. **B+ Tree Serialization:** If two identical requests arrive simultaneously, PostgreSQL's B+ Tree blocks the second insert until the first commits, then raises `UniqueViolation` (`23505`).
+3. **Deduplication Lookup:** The duplicate handler fetches the existing row, verifies `payload_hash` matches (returning `409/422` on payload mismatch), and either returns the cached `'DONE'` response or instructs the client to wait if still `'PROCESSING'`.
+
+#### B. Partial Unique Indexes for Single Active Holds
+```sql
+CREATE UNIQUE INDEX uniq_active_seat_hold
+ON seat_bookings (show_id, seat_id)
+WHERE status IN ('HELD', 'CONFIRMED');
+```
+* Allows unlimited historical `'EXPIRED'` or `'CANCELLED'` rows for audit trails while guaranteeing at the storage-engine level that **at most one active `'HELD'` or `'CONFIRMED'` booking** can ever exist per `(show_id, seat_id)`.
 
 ---
 

@@ -1,6 +1,6 @@
 # B2 · Indexes: make reads fast without lying about the cost
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-13
 > **Used in:** every DB-backed question: URL shortener (#1), Chat (#3), News feed (#4), Booking (#8), Location search (#9), KV store (#10), Autocomplete (#14), Post search (#17), Metrics (#20).
 
 ---
@@ -352,11 +352,51 @@ Each index costs storage and write/replication/maintenance overhead, and low-sel
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### 1. Composite B+ Tree Index Column Ordering
+* **Core Rule (`Equality` -> `Range / Sort`):** Always place **equality (`=`)** predicates first, followed by **range (`<`, `>`, `BETWEEN`)** or **`ORDER BY`** columns.
+* **Why `ORDER BY` Cannot Follow a Separate `Range` Filter:**
+  * In a composite index on `(a, b, c)`, rows inside `a = 1` are physically sorted by `b` (`b=11, b=12...`), **not** by `c`.
+  * A query like `WHERE a = 1 AND b > 10 ORDER BY c` still forces an in-memory sort on `c`.
+  * `Range` and `ORDER BY` only share the index when they operate on the **same column** (e.g., `WHERE show_id = 42 AND status = 'HELD' AND expires_at < NOW() ORDER BY expires_at ASC`).
+* **Partial Indexes:** Index only the active subset of rows (e.g., `CREATE INDEX ON seat_holds (show_id, expires_at) WHERE status = 'HELD'`) to keep the B+ Tree tiny and fast.
 
-**One thing I'd have got wrong before reading this:**
+### 2. Why Not Index Every Column? (Trade-Offs of Over-Indexing)
+* **Write Amplification & HOT Update Loss:** Every `INSERT`, `DELETE`, or non-HOT `UPDATE` must update every B+ Tree on disk, generate extra WAL records, and disable PostgreSQL in-page **HOT (Heap-Only Tuple)** updates whenever an indexed column changes.
+* **RAM (`shared_buffers`) Starvation:** Extra B+ Trees consume gigabytes of disk and compete for PostgreSQL's RAM cache (`shared_buffers`), evicting hot index pages to disk.
+* **Low-Selectivity Backfire (`Seq Scan` Wins):** When a query matches a large fraction of rows (e.g., 20–30%), bouncing between B+ Tree leaf entries (`ctid`) and random 8 KB Heap pages causes random I/O thrashing—making a sequential table scan (`Seq Scan`) faster.
+
+### 3. How LSM-Trees Read Fast (`Bloom Filters` & `Sparse Indexes`)
+LSM-Tree engines (Cassandra, RocksDB, ScyllaDB) flush sorted, immutable **SSTable** files to disk. Because rows inside an SSTable are already physically sorted by `(partition_key, clustering_key)`, each SSTable maintains two compact structures in RAM:
+
+#### A. Bloom Filter (In RAM) — *Skip SSTables That Definitely Do Not Have the Key*
+* **Structure:** One shared bit array of `m` bits per SSTable (`m ≈ 9.6 * n` for `n` keys to target a `~1%` false-positive rate) paired with `k` deterministic hash functions (`k ≈ 7`).
+* **Write Path:** Hash the partition key `k` times (`h_i(key) % m`) and set those `k` bit positions to `1`.
+* **Read Path:** Hash the lookup key with the exact same `k` functions:
+  * **Any bit is `0`:** **100% guaranteed NOT in this SSTable** (skip disk read completely).
+  * **All bits are `1`:** **MAYBE in this SSTable** (~99% true positive, ~1% false positive from bit collisions across keys) -> proceed to Sparse Index on disk.
+* **Caveat:** Standard Bloom Filters do not support deletes (clearing a bit could break another key sharing that bit); LSM-Trees handle deletes via **tombstones**, and compacted SSTables receive freshly sized Bloom Filters matching their new key count `n`.
+
+#### B. Sparse Index (In RAM) — *Jump Directly to One 64 KB Disk Block*
+* Because rows inside an SSTable are already sorted on disk, RAM stores **only 1 sample `(partition_key, clustering_key)` per 64 KB block** along with its disk byte offset.
+* A binary search on the Sparse Index in RAM locates the exact 64 KB offset, turning disk lookup into **one sequential 64 KB read**.
+
+### 4. Specialized Indexes in PostgreSQL
+
+| Index Type | Internal Structure | Best Use Case | Trade-Offs / Caveats |
+| :--- | :--- | :--- | :--- |
+| **B-Tree** | Balanced multi-way search tree mapping sorted keys -> `ctid` | General-purpose equality (`=`), range (`<`, `>`), and `ORDER BY` | Cannot efficiently search keys inside `JSONB`/arrays; grows huge on multi-billion-row logs. |
+| **GIN** *(Generalized Inverted Index)* | Maps individual elements/keys (`key:value`) -> sorted posting list of `ctids` | `JSONB` containment (`@>`), arrays (`tags @> '{python}'`), full-text search | High write amplification (updating 1 JSON doc with `X` keys updates `X` posting lists; mitigated via `pending list`). |
+| **BRIN** *(Block Range Index)* | Stores only `(MIN, MAX)` per 1 MB range (128 consecutive 8 KB pages) | Append-only time-series / logs (`created_at` on multi-hundred-GB tables) | Tiny footprint (~100 KB vs. ~40 GB B-Tree); **only works when physical disk order correlates with column value order**. |
+| **Hash** | Maps `hash(key)` -> bucket -> `ctid` | Pure equality (`=`) lookups on very long strings | Does **not** support range queries (`<`, `>`) or `ORDER BY`. |
+
+### 5. Secondary Indexes on Sharded Databases (`Local` vs. `Global`)
+
+When a table is sharded by `user_id` across `N` servers, queries filtering on a non-shard key (e.g., `email` or `username`) require a secondary index strategy:
+
+| Architecture | How It Works | Pros | Cons | Best For |
+| :--- | :--- | :--- | :--- | :--- |
+| **Local Secondary Index** *(Document-Partitioned)* | Each shard maintains a local index covering **only its own rows**. | Fast, single-shard atomic writes; no cross-network index updates. | **Scatter-gather reads** hit all `N` shards; high tail latency if any shard is slow. | Infrequent background sweeps, batch consolidations (e.g., T+2 settlement), admin audits. |
+| **Global Secondary Index (GSI)** *(Term-Partitioned)* | Separate lookup table/index **sharded by the secondary key** (`hash(email) % N`) pointing to `(user_id, data_shard)`. | Fast **2-hop reads** regardless of shard count (`N`). | Slower cross-shard writes (often updated asynchronously / eventually consistent). | High-QPS user-facing lookups (e.g., login by `username` or `email`). |
 
 ---
 
