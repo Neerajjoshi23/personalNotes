@@ -1,6 +1,6 @@
 # B5 · Sharding: split data without splitting your brain
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-19
 > **Used in:** KV store (#10), Chat (#3), URL shortener (#1), News feed (#4), Booking (#8), Location search (#9), Metrics/ad click (#20), Web crawler (#7), every "one database is too big" follow-up.
 
 ---
@@ -330,11 +330,80 @@ Start with `event_id`/`show_id` so the seat map is local. Caveat: a mega-event b
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+> **Core Idea:** Partitioning (sharding) splits a large dataset horizontally across multiple independent database nodes (`shards`) so **both storage and write throughput scale horizontally**—beyond what a single primary server + read replicas can handle.
 
-**One thing I'd have got wrong before reading this:**
+### Step 1: Partitioning Strategies & Shard Key Selection
+
+#### 1.1 Key-Range vs. Hash Sharding
+
+| Dimension | Key-Range Sharding | Hash Sharding (`hash(key) % N`) |
+| :--- | :--- | :--- |
+| **How It Works** | Assigns contiguous key ranges to shards (e.g., `A–F` → Shard 1, `G–M` → Shard 2). | Applies a hash function to the shard key to distribute rows pseudo-randomly across shards. |
+| **Range Queries** | **Fast (Single-Shard):** `WHERE created_at BETWEEN t1 AND t2` hits only the target shard(s). | **Slow (Scatter-Gather):** Adjacent keys live on random shards; must query all `N` shards. |
+| **Write Distribution** | **High Hotspot Risk:** Monotonically increasing keys (`timestamp`, auto-increment IDs) send 100% of live writes to the latest shard. | **Even Distribution:** Sequential keys hash to different shards, balancing write IOPS across all nodes. |
+| **Best Use Case** | Time-series data when paired with a composite key, or ordered scans over bounded ranges. | High-throughput OLTP workloads (`user_id`, `conversation_id`, `short_code`). |
+
+#### 1.2 Real-World Shard Key Design Cheat Sheet
+
+| System / Workload | Good Shard Key | Why It Works | Bad Shard Key & Failure Mode |
+| :--- | :--- | :--- | :--- |
+| **Chat App** (`messages`) | `conversation_id` | All messages in a DM or group chat live on **1 shard**, preserving order and enabling fast pagination. | `message_id` or `sender_id` → Loading 1 chat requires a slow **scatter-gather** across all shards. |
+| **IoT Telemetry** (`readings`) | `(hash(sensor_id) % N, time_bucket)` | Spreads live writes across all `N` shards while keeping each sensor's time-series ordered locally. | `timestamp` alone → **100% of live writes** hit today's single active shard while older shards sit idle. |
+| **URL Shortener** (`links`) | `short_code` | Every redirect lookup (`GET /{code}`) routes directly to **1 shard** in `O(1)`. | `owner_user_id` → Redirect path only has `short_code`, forcing a scatter-gather on every click. |
+| **E-Commerce** (`orders`) | `user_id` | Fetching a user's order history hits **1 shard**. | `order_id` alone (if primary access is user history) → High-QPS `order_id` lookups use a separate lookup table (`order_id -> user_id`). |
+
+#### 1.3 Cross-Shard Queries & Secondary Indexes
+
+| Pattern | How It Works | Trade-Off |
+| :--- | :--- | :--- |
+| **Scatter-Gather** | Router queries all `N` shards in parallel (each shard uses its **Local Secondary Index**) and merges results. | Tail latency equals the **slowest shard**; expensive at high QPS. |
+| **Global Secondary Index (GSI) / Lookup Table** | Maintain a separate sharded mapping table (`order_id -> user_id`) sharded by the secondary key. | Turns `N`-shard scatter-gather into a **2-hop** lookup; requires async/transactional sync on writes. |
+| **Cross-Shard Transactions** | Updating rows on 2+ shards atomically requires **Two-Phase Commit (2PC)** or **Saga**. | **2PC** holds locks across network round-trips (hurts latency/availability); **Saga** gives eventual consistency via compensating actions. |
+
+---
+
+### Step 2: Hot Keys & The Celebrity Problem
+
+> **Key Rule:** Hashing distributes **keys** evenly, **not traffic**. If one single key gets 100,000 req/sec, 100% of that load still hits the single shard owning that key.
+
+#### 2.1 Four Production Hot-Key Mitigations
+
+| Scenario | Mitigation Pattern | How It Works | Trade-Off |
+| :--- | :--- | :--- | :--- |
+| **Hot Reads** *(Viral link, celebrity profile)* | **Cache-Aside + Request Coalescing (`singleflight`)** | Cache hot keys in **Redis / CDN**. On cache expiry, `singleflight` ensures 100,000 concurrent misses send **only 1 DB query** while others wait for the result. | Brief stale window if the post/link is deleted or edited before TTL expires. |
+| **Hot Writes — Counters** *(Viral likes, live match poll)* | **Key Salting (`key:0 .. key:K-1`)** | Append a random suffix `0..9` (`post:123:likes:0` to `:9`), spreading write contention across **10 shards**. | **Reads become `K`x slower:** Must query and sum all `K` sub-keys (or pre-aggregate async via Kafka). |
+| **Hot Writes — Social Feed** *(Celebrity with 50M followers)* | **Hybrid Fan-Out (`Push` + `Pull`)** | **Normal users (`< 10k` followers):** Push post to followers' feed shards on write.<br>**Celebrities:** Skip write fan-out; store once and merge at **read time**. | Slightly higher read latency when merging celebrity posts into a user's timeline. |
+| **Flash Sales / Mega-Events** *(Concert ticket drop)* | **Virtual Waiting Room + Sub-Partitioning** | Queue users at the edge (token admission) and split the event by sub-key (`show_999:block_A`, `block_B`) to multiply row-lock throughput. | Users wait in a queue; searching "best seat across entire stadium" queries multiple sub-shards. |
+
+---
+
+### Step 3: Rebalancing & Request Routing
+
+#### 3.1 Rebalancing Strategies (Scaling `N -> N + 1` Nodes)
+
+| Approach | Mechanism | Data Moved on `10 -> 11` Nodes | Verdict |
+| :--- | :--- | :--- | :--- |
+| **Naive Modulo (`hash(key) % N`)** | Direct modulo by physical server count `N`. | **~91% (`N / (N+1)`)** of all keys remap to different servers. | **Avoid in production**—causes massive network storms and total cache invalidation. |
+| **Fixed Logical Partitions (Pre-Splitting)** | Create `P` logical partitions upfront (e.g., `P = 1,024` or `10,000` via `hash(key) % P`) and assign `P / N` partitions per physical node. | **~9% (`1 / (N+1)`)**—only whole partition folders transfer ownership to the new node. | **Production standard** for stateful DBs (Elasticsearch, Riak, Couchbase). |
+| **Consistent Hashing + Virtual Nodes (`vnodes`)** | Map both nodes (via multiple `vnodes`) and keys onto a `0 .. 2^32 - 1` ring; keys walk clockwise to the first node. | **~9% (`1 / (N+1)`)**—new node steals small contiguous arcs from existing nodes. | **Production standard** for caches (Redis/Memcached), load balancers, and Dynamo/Cassandra (covered in **B6**). |
+
+#### 3.2 Request Routing Architectures
+
+| Routing Pattern | Request Path | External Dependency | Pros | Cons |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Routing Proxy** *(Vitess, Mongos, ProxySQL)* | `App ──► Proxy ──► Target Shard` | Proxy fleet + `etcd` / ZooKeeper | App stays completely unaware of sharding; zero client SDK changes during rebalancing. | Adds **1 extra network hop**; proxy tier must be scaled and kept highly available. |
+| **2. Client-Side Shard Map** *(Redis Cluster, Kafka)* | `App (Smart Driver) ──► Target Shard` | `etcd` / ZooKeeper (for map sync) | **Lowest latency (1 direct hop)** with no middleman proxy. | Requires smart client libraries per language to cache maps and handle `MOVED` redirects. |
+| **3. Any-Node / Gossip** *(Cassandra, ScyllaDB)* | `App ──► Any Node ──► Owner Node` | **None** (peer-to-peer Gossip) | Zero external coordinator (`no ZK/etcd`); no single point of failure; simple client config. | Potential **2nd internal hop** if the contacted coordinator node isn't the partition owner. |
+
+---
+
+### Quick Interview Revision Checklist
+
+- [x] **When to shard?** Only after vertical scaling, indexing, caching, and read replicas are exhausted—because sharding breaks cross-shard joins and single-node ACID transactions.
+- [x] **Pick the shard key by the #1 high-QPS query pattern** (`conversation_id` for chat, `user_id` for user-centric feeds/orders).
+- [x] **Always ask: "What happens if one key goes viral?"** Pair **Cache + Singleflight** (hot reads) with **Key Salting** or **Hybrid Fan-Out** (hot writes).
+- [x] **Never use `hash(key) % N` directly**—use **Fixed Logical Partitions** or **Consistent Hashing with Virtual Nodes**.
+- [x] **State how requests reach the right shard**—**Routing Proxy** (SQL/Vitess), **Client Shard Map** (Redis/Kafka), or **Gossip** (Cassandra).
 
 ---
 

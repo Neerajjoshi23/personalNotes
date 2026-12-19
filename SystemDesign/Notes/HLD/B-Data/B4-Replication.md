@@ -1,6 +1,6 @@
 # B4 · Replication: keeping copies of data on many machines
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-19
 > **Used in:** Key-value store (#10), Chat (#3), News feed (#4), URL shortener (#1: read replicas), Payment (#16), every "what if this DB node dies?" follow-up.
 
 ---
@@ -268,11 +268,57 @@ For **consistent prefix reads**: messages within one conversation are causally r
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### 1. Replication Architectures Overview
 
-**One thing I'd have got wrong before reading this:**
+| Architecture | How Writes Work | Latency & Consistency | Key Advantages | Key Trade-Offs & Risks | Examples |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Single-Leader** *(Primary–Replica)* | All writes go to **1 Primary**, which streams WAL/Binlog changes to Followers. | Strong on Primary; Eventual on Async Replicas. | Simple mental model; zero write conflicts; full ACID transactions. | Single write bottleneck; cross-region write latency; failover complexity. | PostgreSQL, MySQL, MongoDB |
+| **Multi-Leader** *(Active–Active)* | Writes go to the nearest **Regional Leader**; Leaders sync asynchronously. | Very low local write latency (~5 ms); Eventual cross-region. | Fast global writes; supports offline clients (local device = leader). | **Write conflicts** require Last-Write-Wins (LWW) or CRDT merging. | CockroachDB (multi-region), CouchDB, Notion/Docs |
+| **Leaderless** *(Dynamo-style)* | Client writes directly to `N` replicas in parallel; succeeds after `W` ACKs. | Tunable via Quorum (`R > N - W`). | Zero failover downtime; survives node outages seamlessly; RAM-speed MemTable writes. | No multi-row ACID transactions; requires Read Repair & Merkle Trees. | Cassandra, Amazon DynamoDB, Riak |
+
+---
+
+### 2. Sync vs. Async & Geographic Placement
+
+| Replication Mode | Commit Behavior | Geography & Latency | Durability (`RPO`) | Availability Impact |
+| :--- | :--- | :--- | :--- | :--- |
+| **Synchronous** | Primary waits for Follower disk flush before returning `200 OK`. | **Multi-AZ** (different buildings in same city, **~1–2 ms**). | **Zero data loss** (`RPO = 0`) even if Primary building is destroyed. | Slow/dead Sync Follower blocks writes. |
+| **Asynchronous** | Primary commits locally, returns `200 OK`, streams WAL in background. | **Multi-Region** (e.g., India ↔ US, **~40–200+ ms**). | Potential loss of un-shipped WAL bytes on sudden Primary crash. | High write throughput; fast local reads globally. |
+| **Semi-Synchronous** *(Production Default)* | **1 Follower is Sync** (cross-AZ), remaining Followers are Async. | Primary + 1 Sync in same Region (diff AZs) + Async across Regions. | Data always exists on at least 2 nodes (`RPO = 0`). | Balances durability with high read scalability. |
+
+---
+
+### 3. Replication Lag Anomalies & Production Fixes
+
+| Anomaly | Symptom | Root Cause | Production Fix |
+| :--- | :--- | :--- | :--- |
+| **Read-Your-Own-Writes** | User writes data (Primary) → refreshes immediately (lagging Replica) → data vanishes. | Async Replica hasn't replayed the user's latest WAL bytes yet. | Store `user:{id}:last_lsn` in **Redis** (`EX 60`); read from Replica only if `pg_last_wal_replay_lsn() >= target_lsn`, else fallback to **Primary**. |
+| **Monotonic Reads** | Refresh 1 hits up-to-date Replica (sees item); Refresh 2 hits lagging Replica (time moves backward). | Load balancer routes consecutive reads to replicas at different lag offsets. | **Sticky Replica Routing:** Route user consistently via `hash(user_id) % N` (reroute only on node failure). |
+| **Consistent Prefix Reads** | Observer sees an **Answer** before the **Question** in a thread. | Causal writes hit different shards/partitions replicating at different speeds. | Co-locate causally related writes in the **same partition** (e.g., shard by `conversation_id`). |
+
+---
+
+### 4. Primary Failover Traps & Safeguards
+
+| Failure Scenario | What Happens | Safeguard / Solution |
+| :--- | :--- | :--- |
+| **Lost Async Writes & ID Collisions** | Old Primary dies before shipping WAL for `Order #23, #24`; newly promoted Primary reuses `#23, #24` for new orders. | Use **Semi-Sync replication** for critical writes + globally unique **UUIDv7 / Snowflake IDs** instead of DB `SERIAL` auto-increment. |
+| **Split-Brain** | Old Primary freezes (GC pause / network blip), new Primary is promoted, old Primary wakes up and still accepts writes. | **Fencing / STONITH** (cut power/network) + **Fencing Tokens (Epochs)** (`Epoch 1 → Epoch 2`; storage rejects writes from older epochs). |
+
+---
+
+### 5. Leaderless Quorums (`W + R > N`)
+
+* **Core Intuition:** Out of `N` total replicas, if `W` nodes acknowledge a write, at most `N - W` nodes can be stale. To guarantee a read hits **at least 1 fresh node** in the worst case, you must read from strictly more than the stale count:
+  $$R > N - W \quad \Longleftrightarrow \quad W + R > N$$
+* **Why Writes Are Fast:** No single-leader hop; coordinator writes to all `N` nodes in parallel directly into their **LSM MemTables (RAM)** + Commit Log.
+
+| Quorum Setup (`N = 3`) | `R > N - W`? | Read Speed | Write Speed | Fault Tolerance & Consistency |
+| :--- | :--- | :--- | :--- | :--- |
+| **`W = 2, R = 2`** *(Balanced)* | ✅ (`2 > 1`) | Medium | Medium | **Strong consistency**; tolerates **1 dead node** for both reads and writes. |
+| **`W = 3, R = 1`** *(Read-Heavy)* | ✅ (`1 > 0`) | **Fastest** | Slow | **Strong consistency**; **0 write fault tolerance** (1 dead node blocks writes). |
+| **`W = 1, R = 3`** *(Write-Heavy)* | ✅ (`3 > 2`) | Slow | **Fastest** | **Strong consistency**; **0 read fault tolerance** (1 dead node blocks reads). |
+| **`W = 1, R = 1`** *(Eventual)* | ❌ (`1 ≯ 2`) | **Fastest** | **Fastest** | Survives **2 dead nodes**; **stale reads possible** until Read Repair / Merkle Tree anti-entropy syncs. |
 
 ---
 

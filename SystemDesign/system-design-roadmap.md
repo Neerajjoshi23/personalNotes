@@ -83,13 +83,13 @@
 - [x] B1 Data models
 - [x] B2 Indexes
 - [x] B3 Transactions
-- [ ] B4 Replication
-- [ ] B5 Sharding
-- [ ] B6 Consistent hashing
+- [x] B4 Replication
+- [x] B5 Sharding
+- [x] B6 Consistent hashing
 - [ ] B7 CAP
 - [ ] B8 Encoding
 - [ ] B9 Real databases
-- [ ] Q#10 KV store
+- [x] Q#10 KV store
 - [ ] Q#22 Unique ID
 
 **Module C: Caching**

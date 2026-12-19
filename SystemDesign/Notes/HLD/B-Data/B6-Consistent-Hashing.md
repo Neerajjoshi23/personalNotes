@@ -1,6 +1,6 @@
-﻿# B6 · Consistent Hashing: scaling shards without reshuffling the world
+# B6 · Consistent Hashing: scaling shards without reshuffling the world
 
-> **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
+> **Status:** [x] Read the blog · [x] Read the sources · [x] Self-test passed · **Date:** 2026-12-19
 > **Used in:** Distributed key-value store (#10), distributed cache (#10/#2), Web crawler (#7), Chat (#3), News feed (#4), CDN / load balancer follow-ups.
 
 ---
@@ -303,11 +303,50 @@ Room servers can be selected by `boardId`. With consistent hashing, adding or lo
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### 1. Modulo Hashing vs. Consistent Hashing
 
-**One thing I'd have got wrong before reading this:**
+| Feature | Modulo Hashing (`hash(key) % N`) | Consistent Hashing (Hash Ring) |
+| :--- | :--- | :--- |
+| **How Routing Works** | Divides key hash by live server count `N`. | Maps both keys and servers onto a circular `0 .. 2^32 - 1` ring; walks **clockwise** to the first server. |
+| **Adding / Removing 1 Node** | Divisor changes (`N → N+1`), remapping **~`K * (N-1)/N` keys** (e.g., ~90% on a 10-node cluster). | Only the arc between the new/dead node and its predecessor shifts: **~`K / N` keys** move. |
+| **Failure Impact (Cache)** | **Cold-cache miss storm** slams the primary database. | Only `~1/N` of keys miss; the rest of the cluster stays warm. |
+| **Best Used For** | Fixed-size in-memory hash tables or pre-split logical buckets. | Dynamic caches (Redis/Memcached), L7 sticky load balancers, Dynamo/Cassandra storage rings, WebSocket room routing. |
+
+---
+
+### 2. Virtual Nodes (`vnodes`)
+
+Placing each physical server at only **1 point** on the ring creates random, uneven arc sizes—and if a node owning a large arc crashes, 100% of its load dumps onto **one single neighbor** (cascading failure).
+
+**Solution:** Hash each physical machine **100–200 times** (`NodeA#1, NodeA#2, ...`) so its slices scatter randomly around the ring.
+
+| Problem | How Virtual Nodes (`vnodes`) Solve It |
+| :--- | :--- |
+| **Uneven Key Distribution** | Law of large numbers averages out 100+ small arcs so every physical node owns ~`1/N` of the keyspace. |
+| **Cascading Neighbor Overload** | When `Node B` dies, its 100 interleaved slices fail over **evenly across all surviving nodes** instead of hammering one neighbor. |
+| **Heterogeneous Hardware** | Assign proportional `vnodes` by capacity (e.g., `64 GB RAM → 200 vnodes`, `16 GB RAM → 50 vnodes`). |
+
+---
+
+### 3. Replication on the Ring & Cluster Behavior
+
+* **Placing `R` Replicas:** Start at `key k`, walk clockwise to pick the primary `vnode`, then continue clockwise to pick the next `R - 1` **`vnodes` belonging to DISTINCT physical machines** (ideally across different AZs).
+  * *Critical Trap:* **Skip consecutive `vnodes` belonging to the same physical machine** so two replicas never sit on the same hardware.
+* **Node Crash Recovery by System Type:**
+  * **Cache Cluster (Redis/Memcached):** Zero data movement—requests walk clockwise to the next `vnode`, miss, and refill lazily from the DB.
+  * **Storage Cluster (Cassandra/Dynamo):** Must actively stream missing token ranges from surviving replicas to a replacement node to restore `R = 3`.
+  * **Load Balancer / WebSocket Rooms:** Updates routing table only; only `~1/N` of active rooms/sessions reconnect to the next clockwise server.
+
+---
+
+### 4. Boundaries & Alternatives
+
+| Concept | Key Takeaway |
+| :--- | :--- |
+| **Hot Keys (`celebrity:virat`)** | Consistent hashing balances **key counts**, **NOT request QPS**. A single viral key still hammers the one physical server owning its `vnode`—pair with **Key Salting**, **local caching**, or **request coalescing (`singleflight`)**. |
+| **Range Queries** | Hashing destroys key locality (`BETWEEN` queries scatter everywhere)—do not hash-partition if range scans are your primary access pattern. |
+| **Rendezvous Hashing (HRW)** | Scores `hash(key, node_id)` across all live nodes and picks the max score; minimal movement and supports weights without maintaining a ring (`O(N)` lookup). |
+| **Jump Consistent Hash** | Fast, zero-memory hash mapping keys to `0 .. N-1` equal-weight buckets with minimal movement. |
 
 ---
 
