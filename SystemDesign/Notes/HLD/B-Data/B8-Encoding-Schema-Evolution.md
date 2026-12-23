@@ -1,4 +1,4 @@
-﻿# B8 · Encoding + Schema Evolution: changing data without breaking old code
+# B8 · Encoding + Schema Evolution: changing data without breaking old code
 
 > **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
 > **Used in:** Kafka / event streams (#13/#20/#23), gRPC APIs, REST APIs, Search indexing (#17), Notification (#13), Payments (#16), Chat (#3), any microservice boundary.
@@ -340,11 +340,32 @@ Old data and old clients expect the previous type. Even if one format has some c
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### Part 1: Encoding & Serialization Formats (`B8`)
 
-**One thing I'd have got wrong before reading this:**
+| Format | Type | How It Works | Best Used For | Key Trade-Off |
+| :--- | :--- | :--- | :--- | :--- |
+| **JSON** | Text | Repeats field names (`{"user_name": "Neeraj"}`) on every payload. | **Public REST APIs**, browser/mobile frontends, configs. | Human-readable & universal, but larger payload size and higher CPU parsing cost. |
+| **Protobuf** | Binary | Uses compiled `.proto` blueprint with **numbered field tags** (`1`, `2`, `3`) instead of field name strings. | **Internal gRPC microservices** & low-latency service-to-service RPCs. | 3x–5x smaller payload & ~10x faster serialization; not human-readable without `.proto`. |
+| **Avro** | Binary | Pure binary values (no tags); decoded by pairing **Writer Schema + Reader Schema** via a **Schema Registry**. | **Kafka event streams** & big-data pipelines (ClickHouse/Hadoop). | Enforces compatibility automatically in CI/CD before events enter Kafka. |
+
+### Part 2: Schema Evolution & Rolling Deploys (`B8`)
+
+In production, old and new versions of services run simultaneously during rolling deploys, and consumers read historical events from Kafka.
+
+1. **Compatibility Directions**
+   - **Backward Compatibility (`New Code` reads `Old Data`):** A newly deployed Kafka consumer reads older events from the backlog without crashing.
+   - **Forward Compatibility (`Old Code` reads `New Data`):** An older mobile app or un-updated pod safely ignores newly added optional fields.
+
+2. **Protobuf Golden Rules**
+   - **Never reuse deleted field tag numbers:** Mark deleted tags with `reserved` (e.g., `reserved 3;`) so nobody assigns a new field to tag `3` later and silently corrupts old binary data.
+   - **Only add new optional fields** with brand-new tag numbers (`= 4`, `= 5`).
+
+3. **Zero-Downtime Database / Schema Migration Pattern**
+   Never rename or drop an active column (`RENAME COLUMN`) in a single deploy while old pods are still running:
+   1. **Expand (Add):** Add new nullable columns (`first_name`, `last_name`) while keeping `full_name`.
+   2. **Dual-Write & Backfill:** Update writers to write both old and new fields; backfill historical rows.
+   3. **Switch Readers:** Update services to read from `first_name`/`last_name` (falling back to `full_name`).
+   4. **Contract (Drop/Reserve):** Once all old pods are gone, stop writing `full_name` and drop the column / `reserve` the Protobuf tag.
 
 ---
 

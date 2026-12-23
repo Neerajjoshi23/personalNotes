@@ -255,13 +255,55 @@ Replication keeps extra copies or instances. Fail-over promotes or routes to a h
 
 ---
 
-## My notes (write from memory after reading)
+# Module B7: CAP Theorem, PACELC & Consistency Models — Study Notes
 
-- 
-- 
-- 
+## 1. CAP Theorem (During a Network Partition)
 
-**One thing I'd have got wrong before reading this:**
+In any distributed system, network links and switches eventually drop packets (**`P` — Partition Tolerance is mandatory**). Therefore, **only when a network partition happens**, you must choose between **`CP`** and **`AP`**:
+
+| Choice | Behavior During Network Partition | User Experience | Real-World Use Cases |
+| :--- | :--- | :--- | :--- |
+| **`CP`** *(Consistency over Availability)* | Minority / isolated nodes **reject writes/reads** with an error (`503`) so replicas never diverge. | Some users temporarily see *"Service Unavailable"*, but invariants never break. | **Payments (Razorpay / UPI)**, **Seat Locks (BookMyShow)**, **Unique `@username` claims**, **Distributed Locks (`etcd` / ZooKeeper)**. |
+| **`AP`** *(Availability over Consistency)* | Both sides of the partition **keep accepting reads and writes**; replicas reconcile after the network heals. | App stays fast and responsive; users briefly see slightly stale or divergent data. | **Social Feeds**, **Likes / View Counts**, **Shopping Carts (Amazon Add-to-Cart)**, **DNS**. |
+
+> **Interview Trap:** Never say *"I choose CA"* for a replicated distributed database. `"CA"` assumes network partitions never occur—which is only true on a single-node database on one machine.
+
+---
+
+## 2. PACELC Theorem (Emergency vs. Normal Healthy Days)
+
+CAP only describes rare network failures (`P`). **PACELC** adds everyday latency vs. consistency trade-offs:
+
+> **If Partition (`P`), choose Availability (`A`) or Consistency (`C`);**  
+> **Else (`E` — normal healthy network), choose Latency (`L`) or Consistency (`C`).**
+
+| PACELC Type | Partition (`P`) | Healthy Network (`E`) | Normal-Day Trade-Off | Examples |
+| :--- | :--- | :--- | :--- | :--- |
+| **`PA / EL`** | **Availability** | **Low Latency** | Writes return immediately from local RAM/MemTable (~1 ms); readers may see stale data unless paying `R = N`. | **Cassandra (`W=1, R=1`)**, **Amazon Dynamo**. |
+| **`PC / EC`** | **Consistency** | **Consistency** | Every write waits for synchronous cross-AZ/leader network RTT (`TTFB` increases) so reads are always fresh. | **PostgreSQL (Sync Standby)**, **CockroachDB**, **Spanner**, **ZooKeeper**. |
+| **`PC / EL`** | **Consistency** | **Low Latency** | Majority primary enforces consistency on splits; healthy reads default to fast local replicas unless strong read is requested. | **MongoDB (default)**, **DynamoDB (default)**. |
+
+---
+
+## 3. The Consistency Models Ladder (Strongest $\rightarrow$ Weakest)
+
+| Rung | Guarantee | Real-World Example | How to Implement |
+| :--- | :--- | :--- | :--- |
+| **1. Linearizability** *(Strongest)* | Single-copy real-time illusion: once a write finishes, **every reader globally** immediately sees it. | Seat booking, payment debit, unique `@username` claim *(Bloom filter speeds up negative checks, but DB `UNIQUE` constraint / Raft enforces the atomic write)*. | Single-Leader PostgreSQL transactions (`FOR UPDATE` / `UNIQUE`) or Raft/Paxos consensus. |
+| **2. Sequential** | All nodes agree on one global operation order, though not strictly tied to wall-clock time. | Distributed logs / state machines. | Rarely chosen explicitly over Linearizability in HLD. |
+| **3. Causal Consistency** | If Event B depends on Event A, **everyone sees A before B** (unrelated events can reorder). | **Chat Threads:** Replies never appear before the question they answer. | Co-locate causally related data in the **same partition** (e.g., shard by `conversation_id`). |
+| **4. Read-Your-Writes** | After **User X** writes/edits data, **User X** always sees their own latest change immediately. | Updating your own **Instagram Bio / Avatar** and refreshing immediately. | Store `user:{id}:last_lsn` in **Redis** (`EX 60`); read from Replica only if caught up to `last_lsn`, else route to **Primary**. |
+| **5. Monotonic Reads** | Once a user sees version `v5`, subsequent reads **never** return older `v4` (no time-travel backward). | Comment counts or post edits never jumping backward on page refresh. | **Sticky Replica Routing** (`hash(user_id) % N`) or LSN watermark tracking. |
+| **6. Eventual Consistency** *(Weakest)* | If writes stop, all replicas eventually converge to the same state. | Reel likes, view counts, feed fan-out, Elasticsearch search indexes. | Async replication, Kafka queues, Read Repair & Merkle Trees. |
+
+---
+
+## 4. Feature-by-Feature Interview Mapping (Mixed Consistency in One App)
+
+Real systems mix consistency models per feature rather than picking one globally:
+* **Amazon / E-Commerce:** **Add-to-Cart** = `AP` / Eventual (mergeable cart) $\rightarrow$ **Checkout & Inventory** = `CP` / Linearizable.
+* **Instagram:** **Likes & Feed** = `AP` / Eventual $\rightarrow$ **Own Profile Edit** = `Read-Your-Writes` + `Monotonic Reads` $\rightarrow$ **`@username` Claim & Payments** = `CP` / Linearizable.
+
 
 ---
 

@@ -1,4 +1,4 @@
-﻿# B9 · Real Databases: picking the right storage tool in interviews
+# B9 · Real Databases: picking the right storage tool in interviews
 
 > **Status:** [ ] Read the blog · [ ] Read the sources · [ ] Self-test passed · **Date:** ___
 > **Used in:** every HLD question: URL shortener (#1), Chat (#3), News feed (#4), Dropbox (#5), Booking (#8), KV store (#10), Instagram (#11), Payment (#16), Search (#17), Metrics (#20).
@@ -320,11 +320,29 @@ State the access pattern and partition key first. These databases are powerful w
 
 ## My notes (write from memory after reading)
 
-- 
-- 
-- 
+### Core Infrastructure Primitives (`Kafka` & `Redis`)
 
-**One thing I'd have got wrong before reading this:**
+* **Apache Kafka (Distributed Append-Only Log):**
+  * Decouples fast API responses (`201 Created` in ~30 ms) from slow background tasks (emails, analytics, notifications).
+  * Unlike traditional queues (where reading deletes the message), Kafka **retains events on disk** (e.g., 7 days) so multiple independent consumer groups can read at their own offset and replay past events if a bug occurs.
+* **Redis (In-Memory Key-Value Store):**
+  * Functions like a networked in-memory hash map (`O(1)` reads/writes in RAM, ~0.5–1 ms) with built-in **TTL** expiration.
+  * **Single-threaded event loop:** Executes commands sequentially without locks, making operations like `INCR`, `DECR`, and `SET NX` **atomic** at 100k+ ops/sec.
+
+### Real Database Selection Matrix (`B9`)
+
+| Database | Category & Engine | Best Used For | Key Trade-Off / Watch-Out |
+| :--- | :--- | :--- | :--- |
+| **PostgreSQL / MySQL** | Relational (SQL) • B-Tree + Heap (Postgres) / Clustered B-Tree (MySQL) | **Default starting choice (80% of apps):** users, payments, orders, bookings (ACID, MVCC, JOINs, `JSONB`). | Harder to scale writes horizontally past a single primary without manual sharding. |
+| **MongoDB** | Document (BSON) • WiredTiger (B-Tree) | **Dynamic/evolving schemas:** product catalogs with varying attributes, CMS content. | Weak multi-document JOINs; single-primary per shard (`CP/EL`). |
+| **Cassandra** | Wide-Column • LSM-Tree + Consistent Hashing | **Massive write volume & time-series:** IoT logs, chat history, activity feeds (`PA/EL`). | No JOINs or cross-row ACID; tables must be modeled strictly around query keys (`PK` + clustering key). |
+| **DynamoDB** | Managed KV / Document • LSM-Tree + Auto-Sharding | **Serverless / predictable ms latency:** shopping carts, sessions, high-scale lookups. | Secondary queries require **LSI** (same `PK`, defined at creation) or **GSI** (different `PK`, eventually consistent). |
+| **Redis** | In-Memory KV • RAM (`dict`, `skiplist`) | **Caching, rate limiting, flash-sale counters, leaderboards, distributed locks**. | Expensive per GB (RAM); not a primary durable store if memory fills up. |
+| **Elasticsearch** | Search Engine • Inverted Index (Lucene) | **Full-text & fuzzy search:** typo-tolerant product search (`"ipone"` $\rightarrow$ `"iphone"`), `%substring%`, log analytics. | Eventually consistent (~1s index refresh); never use as primary source of truth. |
+
+### DynamoDB Secondary Indexes Cheat Sheet (`LSI` vs. `GSI`)
+* **LSI (Local Secondary Index):** Same Partition Key (`PK`), different Sort Key (`SK`). **Must be created when the table is created**; supports strongly consistent reads.
+* **GSI (Global Secondary Index):** Different `PK` and `SK`. **Can be added/deleted anytime**; **eventually consistent only** with its own provisioned throughput.
 
 ---
 

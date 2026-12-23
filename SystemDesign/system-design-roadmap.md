@@ -33,7 +33,7 @@ Use **C++** (your strongest DSA language — fluency wins in 45-min interviews).
 ### Core Modules (Must-Do)
 
 **Module A: Fundamentals**
-- [ ] [A1 Delivery framework](Notes/HLD/A-Fundamentals/A1-Delivery-Framework.md)
+- [x] [A1 Delivery framework](Notes/HLD/A-Fundamentals/A1-Delivery-Framework.md)
 - [x] [A2 Request flow](Notes/HLD/A-Fundamentals/A2-Request-Flow.md)
 - [x] [A3 HTTP versions](Notes/HLD/A-Fundamentals/A3-HTTP-Versions-Networking.md)
 - [x] [A4 DNS / CDN / LB / Proxy](Notes/HLD/A-Fundamentals/A4-DNS-CDN-LoadBalancer-Proxy.md)
@@ -49,9 +49,9 @@ Use **C++** (your strongest DSA language — fluency wins in 45-min interviews).
 - [x] [B4 Replication](Notes/HLD/B-Data/B4-Replication.md)
 - [x] [B5 Sharding](Notes/HLD/B-Data/B5-Sharding.md)
 - [x] [B6 Consistent hashing](Notes/HLD/B-Data/B6-Consistent-Hashing.md)
-- [ ] [B7 CAP & consistency](Notes/HLD/B-Data/B7-CAP-Consistency.md)
-- [ ] [B8 Encoding & schema evolution](Notes/HLD/B-Data/B8-Encoding-Schema-Evolution.md)
-- [ ] [B9 Real databases](Notes/HLD/B-Data/B9-Real-Databases.md)
+- [x] [B7 CAP & consistency](Notes/HLD/B-Data/B7-CAP-Consistency.md)
+- [x] [B8 Encoding & schema evolution](Notes/HLD/B-Data/B8-Encoding-Schema-Evolution.md)
+- [x] [B9 Real databases](Notes/HLD/B-Data/B9-Real-Databases.md)
 - [x] **Q#10 Distributed KV Store** ([notes](Notes/Questions/Q10-KV-Store.md))
 - [ ] **Q#22 Unique ID Generator** (Snowflake)
 
