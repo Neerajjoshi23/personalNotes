@@ -18,7 +18,13 @@ class AppError(Exception):
         self.detail = detail 
         self.headers = headers
         self.extra = extra
-        
+class Unauthorized(AppError):
+    status_code, title = 401, "Unauthorized"
+
+    def __init__(self, detail: str = "not authenticated") -> None:
+        # WWW-Authenticate tells the client which auth scheme to use (required by the HTTP spec for 401)
+        super().__init__(detail, headers={"WWW-Authenticate": "Bearer"})
+     
 class BadRequest(AppError):
     status_code, title = 400, "Bad Request"
 

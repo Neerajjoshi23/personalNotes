@@ -63,7 +63,7 @@ INSERT INTO notes VALUES
   (10, 3, 'Startup idea',  'AI that turns HAR files into typed SDKs.',             true,  '2026-11-05 22:00+00', '2026-11-07 08:00+00'),
   (11, 3, 'Untitled',      '',                                                     false, '2026-11-06 07:00+00', '2026-11-06 07:00+00'),
   (12, 4, 'Groceries',     'bread',                                                false, '2026-11-03 17:00+00', '2026-11-03 17:00+00');
-
+    
 INSERT INTO note_tags VALUES
   (1,1), (2,2), (2,4), (3,3), (3,1), (4,5), (5,1), (6,4), (6,2), (8,1), (9,2), (10,3), (12,4);
 

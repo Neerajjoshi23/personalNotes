@@ -53,7 +53,7 @@ Use **C++** (your strongest DSA language — fluency wins in 45-min interviews).
 - [x] [B8 Encoding & schema evolution](Notes/HLD/B-Data/B8-Encoding-Schema-Evolution.md)
 - [x] [B9 Real databases](Notes/HLD/B-Data/B9-Real-Databases.md)
 - [x] **Q#10 Distributed KV Store** ([notes](Notes/Questions/Q10-KV-Store.md))
-- [ ] **Q#22 Unique ID Generator** (Snowflake)
+- [x] **Q#22 Unique ID Generator** (Snowflake & UUIDv7, [notes](Notes/Questions/Q22-Unique-ID-Generator.md))
 
 **Module C: Caching & Rate Limiting**
 - [ ] [C1 Cache patterns](Notes/HLD/C-Caching/C1-Cache-Patterns.md) (cache-aside, write-through, invalidation)

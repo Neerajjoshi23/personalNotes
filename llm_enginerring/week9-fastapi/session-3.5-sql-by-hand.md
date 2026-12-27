@@ -1627,13 +1627,13 @@ Fan-out: joining two one-to-many relations from the same parent multiplies rows 
 
 ## Done when
 
-- [ ] The practice schema loads and I know the `psql` commands from section 1.
-- [ ] I solved all 36 exercises **before** opening the answers, and re-did the ones I got wrong.
-- [ ] I can explain the logical evaluation order and use it to explain why an alias can't be used in `WHERE`.
-- [ ] I hit, and can explain, the three silent traps: LEFT JOIN + WHERE (Ex 12), `NOT IN` + NULL (Ex 24), fan-out (Ex 19).
-- [ ] I can write top-N-per-group, find/delete duplicates and a running total from memory.
-- [ ] I did practice task 1 on my real NoteMind tables.
-- [ ] I answered interview questions 2, 3 and 5 aloud without notes.
+- [x] The practice schema loads and I know the `psql` commands from section 1.
+- [x] I solved all 36 exercises **before** opening the answers, and re-did the ones I got wrong.
+- [x] I can explain the logical evaluation order and use it to explain why an alias can't be used in `WHERE`.
+- [x] I hit, and can explain, the three silent traps: LEFT JOIN + WHERE (Ex 12), `NOT IN` + NULL (Ex 24), fan-out (Ex 19).
+- [x] I can write top-N-per-group, find/delete duplicates and a running total from memory.
+- [x] I did practice task 1 on my real NoteMind tables.
+- [x] I answered interview questions 2, 3 and 5 aloud without notes.
 
 ## Reading
 

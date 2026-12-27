@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Generic, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 MAX_TAGS = 10
 
@@ -82,7 +82,27 @@ class Page(BaseModel, Generic[T]):
 class TagOut(BaseModel):
     name: str
     count: int
-    
+
+class RegisterIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr                                         # validated by email-validator
+    password: str = Field(min_length=12, max_length=128)    # length over complexity
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    created_at: datetime                                    # no password_hash, ever
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int                                         # seconds
+
 if __name__ == "__main__":
     n1=NoteCreate(title="  Groceries  ", tags=["Food", " food ", "HOME"])
     # title='Groceries' body='' tags=['food', 'home'] pinned=False

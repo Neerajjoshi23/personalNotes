@@ -15,7 +15,7 @@
 | **Week 4** — Advanced Techniques | ✓ Done | 2026-08-29 | — |
 | **Week 5** — RAG & Evals + **TanStack RAG** | ✓ Done | 2026-10-17 | [`tanstack-rag-assistant/`](tanstack-rag-assistant/REVIEW.md) (hybrid + RRF, rerank, evals) |
 | **Weeks 6–7** — Fine-Tuning (QLoRA/LoRA) | ⏸ Deferred | — | On-demand only |
-| **Week 9** — FastAPI Backend (**NoteMind**) | ⏭ In Progress | Started 2026-12-05 | Sessions 1–3 done; **on Session 3.5** |
+| **Week 9** — FastAPI Backend (**NoteMind**) | ⏭ In Progress | Started 2026-12-05 | Sessions 1–3.5 done; **on Session 4** |
 | **Week 10** — LangGraph + MCP Bridge | — | — | Next after Week 9 |
 | **Flagship** — **HAR → SDK Studio** | — | — | [`projects/har-sdk-studio/SCOPE.md`](projects/har-sdk-studio/SCOPE.md) |
 | **Week 8** — Course Agentic Capstone | — | — | Optional (after flagship) |
@@ -31,8 +31,8 @@
 | **1** | FastAPI core, Pydantic v2, `Depends`, settings, lifespan, `def` vs `async def` | [x] | 2026-12-05 |
 | **2** | RFC 9457 `problem+json`, `X-Request-ID` (`ContextVar`), safe uploads, idempotency keys, CORS | [x] | 2026-12-05 |
 | **3** | Postgres, SQLAlchemy 2.0, Alembic, M2M tags, `selectinload`, `EXPLAIN ANALYZE`, keyset pagination | [x] | 2026-12-10 |
-| **3.5** | SQL by hand in `psql` (36 exercises) | [ ] | **Up next** |
-| **4** | Auth & security: users, Argon2, JWT, IDOR protection, login throttle | [ ] | — |
+| **3.5** | SQL by hand in `psql` (36 exercises) | [x] | 2026-12-25 |
+| **4** | Auth & security: users, Argon2, JWT, IDOR protection, login throttle | [ ] | **Up next** |
 | **5** | Data correctness: ETag/`If-Match`, `FOR UPDATE`, `ON CONFLICT`, Postgres idempotency, deadlocks | [ ] | — |
 | **6** | AI streaming (SSE), 202 background jobs, timeouts, retries w/ jitter, quota, prompt injection | [ ] | — |
 | **7** | Testing: real test DB w/ rollback, dependency overrides, fake AI, coverage, `ruff` | [ ] | — |

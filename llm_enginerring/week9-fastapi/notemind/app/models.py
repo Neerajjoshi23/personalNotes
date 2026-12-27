@@ -34,6 +34,14 @@ class Tag(Base):
     __tablename__ = "tags"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(30), unique=True)
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(320), unique=True)   # always stored lowercase
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 class Note(Base):
     __tablename__ = "notes"
 
@@ -47,10 +55,13 @@ class Note(Base):
                                                  server_default=func.now())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True,default=None, server_default=None)
     tags: Mapped[list[Tag]] = relationship("Tag", secondary="note_tags", order_by="Tag.name")
-    __table_args__ = (Index("ix_notes_pinned_updated", "pinned", "updated_at"),)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+    __table_args__ = (Index("ix_notes_owner_pinned_updated", "owner_id", "pinned", "updated_at"),)
     __table_args__ = __table_args__ + (
         Index(
-            "ix_notes_active_pinned_updated",
+            "ix_notes_user_active_pinned_updated",
+            "owner_id",
             "pinned",
             "updated_at",
             postgresql_where=text("archived_at IS NULL"),
