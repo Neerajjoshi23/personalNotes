@@ -30,7 +30,6 @@ class NoteCreate(BaseModel):
     @field_validator("tags")
     @classmethod
     def clean_tag(cls, tags:list[str]) -> list[str]:
-        print(tags)
         return _clean_tags(tags)
 
 class NoteUpdate(BaseModel):

@@ -32,11 +32,11 @@ def create_note(body: NoteCreate,
         note = service.create(body)
         res.headers["Location"]= f"/api/v1/notes/{note.id}"
         return NoteOut.model_validate(note)
-    key=f"note-{user.id}-{key}"
     validate_idempotency_key(key)
-    fingerprint =  hash_request("POST","/api/v1/notes",body.model_dump(mode="json"))
-    existing_note = idempotency_store.find(key)
-    
+    scoped_key = f"note-{user.id}-{key}"
+    fingerprint = hash_request("POST", "/api/v1/notes", body.model_dump(mode="json"))
+    existing_note = idempotency_store.find(scoped_key)
+
     if existing_note is not None:
         if existing_note.fingerprint != fingerprint:
             raise Unprocessable("Idempotency-Key already used with different request")
@@ -51,8 +51,14 @@ def create_note(body: NoteCreate,
     note = service.create(body)
     out = NoteOut.model_validate(note)
     res.headers["Location"] = f"/api/v1/notes/{note.id}"
-    idempotency_store.save(key,fingerprint,status.HTTP_201_CREATED,out.model_dump(mode="json"),res.headers.get("Location"))
-    return note
+    idempotency_store.save(
+        scoped_key,
+        fingerprint,
+        status.HTTP_201_CREATED,
+        out.model_dump(mode="json"),
+        res.headers.get("Location"),
+    )
+    return out
     
 
 @router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -61,7 +67,7 @@ def delete_note(note_id:UUID,service:NoteServiceDep) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @router.get("/{note_id}")
-def get_note(service: NoteServiceDep, response: Response, note_id:UUID) -> NoteOut | None:
+def get_note(service: NoteServiceDep, response: Response, note_id: UUID) -> NoteOut:
     note = service.get(note_id)
     response.headers["ETag"] = f'"{note.version}"'   # the client needs this for its next save
     return NoteOut.model_validate(note)

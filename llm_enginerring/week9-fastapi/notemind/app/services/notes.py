@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -28,7 +28,7 @@ class NoteRepo:
     def __init__(self,db:Session,owner:UUID):
         self.db=db
         self.owner=owner
-    def mine(self)->bool:
+    def mine(self) -> Select[tuple[Note]]:
         return select(Note).where(Note.owner_id == self.owner)
     def add(self,note:Note) -> None:
         note.owner_id = self.owner
@@ -117,10 +117,8 @@ class NoteService:
         deleted = self.repo.delete(note)
         self.db.commit()
         return deleted
-    def update(self,note_id:UUID,changes:dict,expected_version:int)->Note:
+    def update(self, note_id: UUID, changes: dict, expected_version: int) -> Note:
         note = self.get(note_id)
-        if note is None:
-            raise NoteNotFound()
         if note.version != expected_version:
             raise NoteChanged()
         if "tags" in changes:
@@ -129,12 +127,11 @@ class NoteService:
             if hasattr(note, key):
                 setattr(note, key, value)
         note.updated_at = now()
-        try :
+        try:
             self.db.commit()
         except StaleDataError:
             self.db.rollback()
-            raise NoteChanged()
-           # the moment it is really saved
+            raise NoteChanged() from None
         return note
     def list_tags(self) -> list[TagOut]:
         return [TagOut(name=name, count=count) for name, count in self.repo.list_tags()]

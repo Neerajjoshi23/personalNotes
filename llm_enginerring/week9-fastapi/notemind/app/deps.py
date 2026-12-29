@@ -5,7 +5,6 @@ from typing import Annotated
 import jwt
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy import UUID
 
 from app.config import Settings, get_settings
 from app.db import Session, get_db

@@ -1,5 +1,4 @@
 # file: app/config.py
-import time
 from functools import lru_cache
 from typing import Literal
 
@@ -32,11 +31,7 @@ class Settings(BaseSettings):
         if len(v.get_secret_value()) < 32:
             raise ValueError("jwt_secret must be at least 32 characters")
         return v
-@lru_cache      
+@lru_cache
 def get_settings() -> Settings:
-    start = time.perf_counter() 
     # Created once. If config values are invalid, this raises immediately at startup.
-    time.sleep(0.1)  # simulate a slow database
-    end = time.perf_counter()   
-    print(f"get_settings() took {end - start:.3f} seconds")
     return Settings()
