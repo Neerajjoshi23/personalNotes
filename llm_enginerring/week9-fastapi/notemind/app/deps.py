@@ -1,5 +1,4 @@
 # file: app/deps.py
-from functools import lru_cache
 from typing import Annotated
 
 import jwt
@@ -9,7 +8,6 @@ from fastapi.security import OAuth2PasswordBearer
 from app.config import Settings, get_settings
 from app.db import Session, get_db
 from app.errors import Unauthorized
-from app.idempotency import InMemoryIdempotencyStore
 from app.models import User
 from app.ratelimit import LoginThrottle
 from app.security import decode_access_token
@@ -18,14 +16,9 @@ from app.services.users import UserService
 
 # tokenUrl tells /docs where to log in; the scheme itself reads the Authorization header
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
-@lru_cache
-def get_idempotency_store() -> InMemoryIdempotencyStore:
-    # ONE permanent store instance locked to the process lifespan module-space
-    return InMemoryIdempotencyStore()
 
 # Type aliases using Annotated keeps your endpoint code ultra-clean
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-IdempotencyStoreDep = Annotated[InMemoryIdempotencyStore, Depends(get_idempotency_store)]
 db_session_dep = Annotated[Session, Depends(get_db)]
 def get_user_service(db: db_session_dep):
     return UserService(db)

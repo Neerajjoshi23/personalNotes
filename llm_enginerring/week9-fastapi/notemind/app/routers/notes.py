@@ -3,12 +3,11 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Form, Header, Query, Response, UploadFile, status
-from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.deps import CurrentUserDep, IdempotencyStoreDep, NoteServiceDep, SettingsDep
-from app.errors import BadRequest, PreconditionRequired, Unprocessable
-from app.idempotency import hash_request, validate_idempotency_key
+from app.deps import NoteServiceDep, SettingsDep
+from app.errors import BadRequest, PreconditionRequired
+from app.idempotency import validate_idempotency_key
 from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
 from app.upload import check_suffix, decode_text, note_from_text, read_limited
 
@@ -21,44 +20,22 @@ def parse_if_match(value: str | None) -> int:
         return int(value.strip().strip('"'))
     except ValueError:
         raise BadRequest('If-Match must look like "3"') from None
-@router.post("",status_code=status.HTTP_201_CREATED)
-def create_note(body: NoteCreate,
-                res:Response,
-                service :NoteServiceDep,
-                idempotency_store: IdempotencyStoreDep,
-                user: CurrentUserDep,
-                key: Annotated[str | None, Header(alias="Idempotency-Key")] =None,)->NoteOut:
-    if key is None:
-        note = service.create(body)
-        res.headers["Location"]= f"/api/v1/notes/{note.id}"
-        return NoteOut.model_validate(note)
-    validate_idempotency_key(key)
-    scoped_key = f"note-{user.id}-{key}"
-    fingerprint = hash_request("POST", "/api/v1/notes", body.model_dump(mode="json"))
-    existing_note = idempotency_store.find(scoped_key)
-
-    if existing_note is not None:
-        if existing_note.fingerprint != fingerprint:
-            raise Unprocessable("Idempotency-Key already used with different request")
-        headers = {"Idempotent-Replayed": "true"}
-        if existing_note.location:
-            headers["Location"] = existing_note.location
-        return JSONResponse(
-            status_code=existing_note.status_code,
-            content=existing_note.body,
-            headers=headers,
-        )
-    note = service.create(body)
-    out = NoteOut.model_validate(note)
-    res.headers["Location"] = f"/api/v1/notes/{note.id}"
-    idempotency_store.save(
-        scoped_key,
-        fingerprint,
-        status.HTTP_201_CREATED,
-        out.model_dump(mode="json"),
-        res.headers.get("Location"),
-    )
-    return out
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_note(
+    body: NoteCreate,
+    response: Response,
+    service: NoteServiceDep,
+    key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> NoteOut:
+    if key is not None:
+        key = validate_idempotency_key(key)
+    note, replayed = service.create(body, key)
+    if replayed:
+        response.status_code = status.HTTP_200_OK
+        response.headers["Idempotent-Replayed"] = "true"
+    response.headers["Location"] = f"/api/v1/notes/{note.id}"
+    response.headers["ETag"] = f'"{note.version}"'
+    return NoteOut.model_validate(note)
     
 
 @router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -104,6 +81,7 @@ async def upload_note(
     raw = await read_limited(file, settings.max_upload_size)
     decoded = decode_text(raw)
     note_create = (note_from_text(decoded, file.filename, tags_csv=tags))
-    note = await run_in_threadpool(service.create, note_create)
+    note, _ = await run_in_threadpool(service.create, note_create)
     res.headers["Location"] = f"/api/v1/notes/{note.id}"
+    res.headers["ETag"] = f'"{note.version}"'
     return NoteOut.model_validate(note)

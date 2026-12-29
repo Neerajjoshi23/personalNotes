@@ -1,12 +1,20 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import Select, and_, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.errors import NotFound, PreconditionFailed, TooManyRequests
-from app.models import Note, Tag, User, note_tags
+from app.errors import (
+    Conflict,
+    NotFound,
+    PreconditionFailed,
+    TooManyRequests,
+    Unprocessable,
+)
+from app.idempotency import hash_request
+from app.models import IdempotencyKey, Note, Tag, User, note_tags
 from app.schemas import NoteCreate, TagOut
 
 
@@ -63,11 +71,12 @@ class NoteRepo:
 
     def get_or_create_tags(self, names: list[str]) -> list[Tag]:
         if not names:
-            return []   
-        existing = {t.name: t for t in self.db.scalars(select(Tag).where(Tag.name.in_(names)))}
-        new = [Tag(name=n) for n in names if n not in existing]
-        self.db.add_all(new)   # inserted at the next flush/commit (race fixed in Session 5)
-        return sorted([*existing.values(), *new], key=lambda t: t.name)
+            return []
+        # one atomic "insert the missing ones" statement; existing names are skipped, no error
+        self.db.execute(
+            pg_insert(Tag).values([{"name": n} for n in names]).on_conflict_do_nothing(index_elements=["name"])
+        )
+        return list(self.db.scalars(select(Tag).where(Tag.name.in_(names)).order_by(Tag.name)))
     def list_tags(self) -> list[tuple[str, int]]:
         stmt = (
             select(
@@ -95,15 +104,50 @@ class NoteService:
         self.repo = NoteRepo(db, owner)
         self.max_notes = max_notes
 
-    def create(self, data: NoteCreate) -> Note:
-        self.repo.lock_owner()  # prevent race conditions when creating a new note
+    def create(self, data: NoteCreate, idempotency_key: str | None = None) -> tuple[Note, bool]:
+        if idempotency_key:
+            request_hash = hash_request("POST", "/api/v1/notes", data.model_dump(mode="json"))
+            claimed = self.db.execute(
+                pg_insert(IdempotencyKey)
+                .values(user_id=self.repo.owner, key=idempotency_key, request_hash=request_hash)
+                .on_conflict_do_nothing(index_elements=["user_id", "key"])
+                .returning(IdempotencyKey.key)
+            ).first()
+            if claimed is None:
+                existing = self.db.scalar(
+                    select(IdempotencyKey).where(
+                        IdempotencyKey.user_id == self.repo.owner,
+                        IdempotencyKey.key == idempotency_key,
+                    )
+                )
+                if existing.request_hash != request_hash:
+                    raise Unprocessable("Idempotency-Key already used with different request")
+                if existing.note_id is None:
+                    raise Conflict("the note created with this key was deleted")
+                note = self.repo.get(existing.note_id)
+                if note is None:
+                    raise Conflict("the note created with this key was deleted")
+                return note, True
+        # 2) the limit check, serialized per user (section 4)
+        self.repo.lock_owner()
         if self.repo.count() >= self.max_notes:
-            raise NoteLimitReached()
+            raise NoteLimitReached()   # rollback also removes our key claim: a later retry can succeed
+
+        # 3) the actual work
         note = Note(title=data.title, body=data.body, pinned=data.pinned,
                     tags=self.repo.get_or_create_tags(data.tags))
         self.repo.add(note)
-        self.db.commit()   # the moment it is really saved
-        return note
+        self.db.flush()   # send the INSERT now so the key row can reference the note (foreign key)
+        if idempotency_key:
+            self.db.execute(
+                update(IdempotencyKey)
+                .where(IdempotencyKey.user_id == self.repo.owner, IdempotencyKey.key == idempotency_key)
+                .values(note_id=note.id)
+            )
+        self.db.commit()   # key + note + tags: all or nothing
+        return note, False
+        
+                    
         
     def get(self,id:UUID)-> Note|None:
         note = self.repo.get(id)
