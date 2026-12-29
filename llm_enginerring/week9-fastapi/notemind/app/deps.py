@@ -2,6 +2,8 @@
 from functools import lru_cache
 from typing import Annotated
 
+from sqlalchemy import UUID
+
 import jwt
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
@@ -26,10 +28,6 @@ def get_idempotency_store() -> InMemoryIdempotencyStore:
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 IdempotencyStoreDep = Annotated[InMemoryIdempotencyStore, Depends(get_idempotency_store)]
 db_session_dep = Annotated[Session, Depends(get_db)]
-def get_note_service(db: db_session_dep, settings: SettingsDep) -> NoteService:
-    # Cheaply built per incoming request, pulling from pre-loaded settings
-    return NoteService(db, settings.max_notes
-                       )
 def get_user_service(db: db_session_dep):
     return UserService(db)
 
@@ -47,7 +45,9 @@ def get_current_user(
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
-    
+def get_note_service(db: db_session_dep, settings: SettingsDep, user: CurrentUserDep) -> NoteService:
+    # Cheaply built per incoming request, pulling from pre-loaded settings
+    return NoteService(db, settings.max_notes, user.id)
 # This is the master dependency injection token for your routers
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]

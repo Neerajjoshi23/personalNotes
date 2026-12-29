@@ -22,25 +22,29 @@ class NoteNotFound(NotFound):
         super().__init__(detail)
 
 class NoteRepo:
-    def __init__(self,db:Session):
+    def __init__(self,db:Session,owner:UUID):
         self.db=db
+        self.owner=owner
+    def mine(self)->bool:
+        return select(Note).where(Note.owner_id == self.owner)
     def add(self,note:Note) -> None:
+        note.owner_id = self.owner
         self.db.add(note)
         
     def delete(self,note:Note) -> Note:
         note.archived_at = datetime.now(UTC)
         return note
     def get(self,note_id:UUID)-> Note | None:
-        stmt = select(Note).where(Note.id == note_id, Note.archived_at.is_(None)).options(selectinload(Note.tags))
+        stmt = self.mine().where(Note.id == note_id, Note.archived_at.is_(None)).options(selectinload(Note.tags))
         return self.db.scalar(stmt)
     def count(self) -> int:
-        return self.db.scalar(select(func.count(Note.id)).select_from(Note).where(Note.archived_at.is_(None))) or 0
-    
+        return self.db.scalar(select(func.count(Note.id)).select_from(Note).where(Note.archived_at.is_(None) , Note.owner_id == self.owner)) or 0
+
     def list_notes(self, limit: int, offset: int, tag: str | None,pinned: bool | None,sort: str | None) -> list[Note]:
         stmt = (
             select(Note)
             .options(selectinload(Note.tags)) 
-            .where(Note.archived_at.is_(None))  
+            .where(Note.archived_at.is_(None) , Note.owner_id == self.owner)  
             .order_by(Note.pinned.desc(), Note.updated_at.desc() if sort in ("updated",None) else Note.created_at.desc())
             .limit(limit)
             .offset(offset)
@@ -67,7 +71,7 @@ class NoteRepo:
             .outerjoin(note_tags, Tag.id == note_tags.c.tag_id)
             .outerjoin(
                 Note,
-                and_(Note.id == note_tags.c.note_id, Note.archived_at.is_(None)),
+                and_(Note.id == note_tags.c.note_id, Note.archived_at.is_(None), Note.owner_id == self.owner),
             )
             .group_by(Tag.id, Tag.name)
             .order_by(Tag.name.asc())
@@ -80,9 +84,9 @@ class NoteService:
     Enforces business logic validations entirely independent of HTTP.
     """
 
-    def __init__(self, db: Session, max_notes: int) -> None:
-        self.repo = NoteRepo(db)
+    def __init__(self, db: Session, max_notes: int, owner: UUID) -> None:
         self.db = db
+        self.repo = NoteRepo(db, owner)
         self.max_notes = max_notes
 
     def create(self, data: NoteCreate) -> Note:

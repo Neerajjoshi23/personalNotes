@@ -6,7 +6,7 @@ from fastapi import APIRouter, Form, Header, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.deps import IdempotencyStoreDep, NoteServiceDep, SettingsDep
+from app.deps import IdempotencyStoreDep, NoteServiceDep, SettingsDep, CurrentUserDep
 from app.errors import Unprocessable
 from app.idempotency import hash_request, validate_idempotency_key
 from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
@@ -19,11 +19,13 @@ def create_note(body: NoteCreate,
                 res:Response,
                 service :NoteServiceDep,
                 idempotency_store: IdempotencyStoreDep,
+                user: CurrentUserDep,
                 key: Annotated[str | None, Header(alias="Idempotency-Key")] =None,)->NoteOut:
     if key is None:
         note = service.create(body)
         res.headers["Location"]= f"/api/v1/notes/{note.id}"
         return NoteOut.model_validate(note)
+    key=f"note-{user.id}-{key}"
     validate_idempotency_key(key)
     fingerprint =  hash_request("POST","/api/v1/notes",body.model_dump(mode="json"))
     existing_note = idempotency_store.find(key)
