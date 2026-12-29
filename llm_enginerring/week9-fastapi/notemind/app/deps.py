@@ -2,17 +2,17 @@
 from functools import lru_cache
 from typing import Annotated
 
-from sqlalchemy import UUID
-
 import jwt
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import UUID
 
 from app.config import Settings, get_settings
 from app.db import Session, get_db
 from app.errors import Unauthorized
 from app.idempotency import InMemoryIdempotencyStore
 from app.models import User
+from app.ratelimit import LoginThrottle
 from app.security import decode_access_token
 from app.services.notes import NoteService
 from app.services.users import UserService
@@ -42,8 +42,11 @@ def get_current_user(
     if user is None:
         raise Unauthorized("invalid or expired token")   # same message: don't explain why
     return user
-
-
+__login_throttle =LoginThrottle(limit=get_settings().login_throttle_limit, window=get_settings().login_throttle_window)  # ONE permanent limiter instance locked to the process lifespan module-space
+def get_rate_limiter() -> LoginThrottle:
+    # ONE permanent limiter instance locked to the process lifespan module-space
+    return __login_throttle
+LoginThrottleDep = Annotated[LoginThrottle, Depends(get_rate_limiter)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 def get_note_service(db: db_session_dep, settings: SettingsDep, user: CurrentUserDep) -> NoteService:
     # Cheaply built per incoming request, pulling from pre-loaded settings

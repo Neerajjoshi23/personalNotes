@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     jwt_issuer: str = "notemind-api"
     jwt_audience: str = "notemind-web"
     access_token_minutes: int = Field(default=30, ge=1, le=24 * 60)
+    login_throttle_limit: int = Field(default=5, ge=1, le=100)
+    login_throttle_window: float = Field(default=60.0, ge=1.0, le=3600.0)  # seconds
 
     @field_validator("jwt_secret")
     @classmethod

@@ -1,5 +1,5 @@
 # file: scripts/test_api.py
-import asyncio
+import asyncio  # noqa: I001
 
 import httpx
 import uuid
@@ -213,6 +213,68 @@ async def run_tests():
             )
         print(f"Status: {r_cors_bad.status_code} (Expect 400 Bad Request)")
         print(f"Allow-Origin: {r_cors_bad.headers.get('Access-Control-Allow-Origin')} (Expect None)\n")
-        
+
+        print("\n=== RUNNING IDOR & LOGIN THROTTLE TESTS ===")
+
+        # 1. Create User A (Asha) & get her token
+        asha_email = f"asha-{uuid.uuid4().hex[:8]}@example.com"
+        password = "StrongPassword123!"
+
+        await client.post("/api/v1/auth/register", json={"email": asha_email, "password": password})
+        asha_login = await client.post(
+            "/api/v1/auth/token",
+            data={"username": asha_email, "password": password},
+        )
+        asha_headers = {"Authorization": f"Bearer {asha_login.json()['access_token']}"}
+
+        # Asha creates a private note
+        asha_note_res = await client.post(
+            "/api/v1/notes",
+            headers=asha_headers,
+            json={"title": "Asha Secret", "body": "Only Asha should read this", "tags": ["private"]},
+        )
+        asha_note_id = asha_note_res.json()["id"]
+        print(f"12a. Asha created private note: {asha_note_id} (Status: {asha_note_res.status_code})")
+
+        # 2. Create User B (Ravi) & get his token
+        ravi_email = f"ravi-{uuid.uuid4().hex[:8]}@example.com"
+        await client.post("/api/v1/auth/register", json={"email": ravi_email, "password": password})
+        ravi_login = await client.post(
+            "/api/v1/auth/token",
+            data={"username": ravi_email, "password": password},
+        )
+        ravi_headers = {"Authorization": f"Bearer {ravi_login.json()['access_token']}"}
+
+        # 3. IDOR checks: Ravi tries to read, update, and delete Asha's note
+        idor_get  = await client.get(f"/api/v1/notes/{asha_note_id}", headers=ravi_headers)
+        print(f"12b. IDOR GET by Ravi: {idor_get.status_code} (Expect 404 Not Found)")
+
+        idor_patch = await client.patch(
+            f"/api/v1/notes/{asha_note_id}",
+            headers=ravi_headers,
+            json={"title": "Hacked by Ravi"},
+        )
+        print(f"12c. IDOR PATCH by Ravi: {idor_patch.status_code} (Expect 404 Not Found)")
+
+        idor_delete = await client.delete(f"/api/v1/notes/{asha_note_id}", headers=ravi_headers)
+        print(f"12d. IDOR DELETE by Ravi: {idor_delete.status_code} (Expect 404 Not Found)")
+
+        # 4. Topic 8: Login Throttle (5 bad logins allowed -> 6th returns 429)
+        throttle_email = f"victim-{uuid.uuid4().hex[:8]}@example.com"
+        for attempt in range(1, 6):
+            res =  await client.post(
+                "/api/v1/auth/token",
+                data={"username": throttle_email, "password": "WrongPassword!"},
+            )
+            print(f"13a. Failed login #{attempt}: {res.status_code} (Expect 401)")
+
+        blocked = await client.post(
+            "/api/v1/auth/token",
+            data={"username": throttle_email, "password": "WrongPassword!"},
+        )
+        print(f"13b. Failed login #6 (Throttled): {blocked.status_code} (Expect 429 Too Many Requests)")
+        print(f"     Retry-After Header: {blocked.headers.get('Retry-After')} (Expect seconds > 0)")
+
+                
 if __name__ == "__main__":
     asyncio.run(run_tests())
