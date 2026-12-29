@@ -3,8 +3,9 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
-from app.errors import NotFound, TooManyRequests
+from app.errors import NotFound, PreconditionFailed, TooManyRequests
 from app.models import Note, Tag, note_tags
 from app.schemas import NoteCreate, TagOut
 
@@ -20,7 +21,9 @@ class NoteLimitReached(TooManyRequests):
 class NoteNotFound(NotFound):
     def __init__(self, detail: str = "note not found") -> None:
         super().__init__(detail)
-
+class NoteChanged(PreconditionFailed):
+    def __init__(self) -> None:
+        super().__init__("this note was changed by someone else; reload it and try again")
 class NoteRepo:
     def __init__(self,db:Session,owner:UUID):
         self.db=db
@@ -57,7 +60,7 @@ class NoteRepo:
 
     def get_or_create_tags(self, names: list[str]) -> list[Tag]:
         if not names:
-            return []
+            return []   
         existing = {t.name: t for t in self.db.scalars(select(Tag).where(Tag.name.in_(names)))}
         new = [Tag(name=n) for n in names if n not in existing]
         self.db.add_all(new)   # inserted at the next flush/commit (race fixed in Session 5)
@@ -114,18 +117,24 @@ class NoteService:
         deleted = self.repo.delete(note)
         self.db.commit()
         return deleted
-    def update(self,note_id:UUID,changes:dict):
+    def update(self,note_id:UUID,changes:dict,expected_version:int)->Note:
         note = self.get(note_id)
         if note is None:
             raise NoteNotFound()
+        if note.version != expected_version:
+            raise NoteChanged()
         if "tags" in changes:
             changes["tags"] = self.repo.get_or_create_tags(changes["tags"])
         for key, value in changes.items():
             if hasattr(note, key):
                 setattr(note, key, value)
-
         note.updated_at = now()
-        self.db.commit()   # the moment it is really saved
+        try :
+            self.db.commit()
+        except StaleDataError:
+            self.db.rollback()
+            raise NoteChanged()
+           # the moment it is really saved
         return note
     def list_tags(self) -> list[TagOut]:
         return [TagOut(name=name, count=count) for name, count in self.repo.list_tags()]

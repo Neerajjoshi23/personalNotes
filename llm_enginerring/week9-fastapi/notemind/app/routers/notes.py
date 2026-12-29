@@ -6,14 +6,21 @@ from fastapi import APIRouter, Form, Header, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.deps import IdempotencyStoreDep, NoteServiceDep, SettingsDep, CurrentUserDep
-from app.errors import Unprocessable
+from app.deps import CurrentUserDep, IdempotencyStoreDep, NoteServiceDep, SettingsDep
+from app.errors import BadRequest, PreconditionRequired, Unprocessable
 from app.idempotency import hash_request, validate_idempotency_key
 from app.schemas import NoteCreate, NoteOut, NoteUpdate, Page
 from app.upload import check_suffix, decode_text, note_from_text, read_limited
 
 router = APIRouter(prefix="/api/v1/notes",tags=["notes"])
- 
+def parse_if_match(value: str | None) -> int:
+    """'"3"' -> 3. Missing -> 428. Anything else -> 400."""
+    if value is None:
+        raise PreconditionRequired('send If-Match with the note\'s ETag, e.g. If-Match: "3"')
+    try:
+        return int(value.strip().strip('"'))
+    except ValueError:
+        raise BadRequest('If-Match must look like "3"') from None
 @router.post("",status_code=status.HTTP_201_CREATED)
 def create_note(body: NoteCreate,
                 res:Response,
@@ -54,8 +61,9 @@ def delete_note(note_id:UUID,service:NoteServiceDep) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @router.get("/{note_id}")
-def get_note(service: NoteServiceDep,note_id:UUID) -> NoteOut | None:
+def get_note(service: NoteServiceDep, response: Response, note_id:UUID) -> NoteOut | None:
     note = service.get(note_id)
+    response.headers["ETag"] = str(note.version)
     return NoteOut.model_validate(note)
 @router.get("")
 def list_notes(
@@ -70,10 +78,11 @@ def list_notes(
     return Page[NoteOut](items=[NoteOut.model_validate(n) for n in notes], limit=limit, offset=offset)
 
 @router.patch("/{note_id}")
-def update_note(note_id: UUID, body: NoteUpdate, service: NoteServiceDep) -> NoteOut:
+def update_note(note_id: UUID, response: Response, body: NoteUpdate, service: NoteServiceDep, if_match: Annotated[str | None, Header()] = None) -> NoteOut:
     # only fields the client sent, and null means "no change"
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
-    note = service.update(note_id, changes)
+    note = service.update(note_id, changes, parse_if_match(if_match))
+    response.headers["ETag"] = f'"{note.version}"'   # the client needs the NEW version for its next save
     return NoteOut.model_validate(note)
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)

@@ -56,7 +56,7 @@ class Note(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True,default=None, server_default=None)
     tags: Mapped[list[Tag]] = relationship("Tag", secondary="note_tags", order_by="Tag.name")
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-
+    version: Mapped[int] = mapped_column(server_default="1")
     __table_args__ = (Index("ix_notes_owner_pinned_updated", "owner_id", "pinned", "updated_at"),)
     __table_args__ = __table_args__ + (
         Index(
@@ -67,3 +67,4 @@ class Note(Base):
             postgresql_where=text("archived_at IS NULL"),
         ),
     )
+    __mapper_args__ = {"version_id_col": version}

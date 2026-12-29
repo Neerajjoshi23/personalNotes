@@ -36,6 +36,13 @@ class NotFound(AppError):
 class Conflict(AppError):
     status_code, title = 409, "Conflict"
 
+class PreconditionFailed(AppError):
+    status_code, title = 412, "Precondition Failed"
+
+
+class PreconditionRequired(AppError):
+    status_code, title = 428, "Precondition Required"
+
 
 class PayloadTooLarge(AppError):
     status_code, title = 413, "Content Too Large"
