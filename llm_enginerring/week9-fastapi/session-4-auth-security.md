@@ -1058,14 +1058,14 @@ Use a shared store: Redis with an atomic increment plus expiry per key (email an
 
 ## Done when
 
-- [ ] I can register, log in (also via `/docs` → Authorize) and call `/me`; without a token I get 401 with `WWW-Authenticate: Bearer`.
-- [ ] Passwords are stored as Argon2 hashes, and wrong-password and unknown-email logins look the same.
-- [ ] I wrote the three-step `owner_id` migration by hand, and existing notes got the legacy owner.
-- [ ] I reproduced IDOR (Ravi read Asha's note) and fixed it so Ravi gets 404, with the owner filter inside the repository.
-- [ ] A tampered or expired token gets 401.
-- [ ] 5 failed logins give 429 with `Retry-After`.
-- [ ] I went through the OWASP table and can say where NoteMind is covered and where it isn't.
-- [ ] I answered interview questions 3 and 4 aloud without notes.
+- [x] I can register, log in (also via `/docs` → Authorize) and call `/me`; without a token I get 401 with `WWW-Authenticate: Bearer`.
+- [x] Passwords are stored as Argon2 hashes, and wrong-password and unknown-email logins look the same.
+- [x] I wrote the three-step `owner_id` migration by hand, and existing notes got the legacy owner.
+- [x] I reproduced IDOR (Ravi read Asha's note) and fixed it so Ravi gets 404, with the owner filter inside the repository.
+- [x] A tampered or expired token gets 401.
+- [x] 5 failed logins give 429 with `Retry-After`.
+- [ ] I went through the OWASP table and can say where NoteMind is covered and where it isn't. *(deferred to `security.md`)*
+- [x] I answered interview questions 3 and 4 aloud without notes.
 
 ## Reading
 
