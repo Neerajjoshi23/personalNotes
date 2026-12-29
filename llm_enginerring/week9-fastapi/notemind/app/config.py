@@ -3,7 +3,7 @@ import time
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,7 +19,17 @@ class Settings(BaseSettings):
     logging_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     database_url: str = "postgresql+psycopg://notemind:notemind@localhost:5432/notemind"
     db_echo: bool = False   # True = print every SQL statement (used in Topic 7)
+    jwt_secret: SecretStr                  # no default: the app won't start without it
+    jwt_issuer: str = "notemind-api"
+    jwt_audience: str = "notemind-web"
+    access_token_minutes: int = Field(default=30, ge=1, le=24 * 60)
 
+    @field_validator("jwt_secret")
+    @classmethod
+    def secret_long_enough(cls, v: SecretStr) -> SecretStr:
+        if len(v.get_secret_value()) < 32:
+            raise ValueError("jwt_secret must be at least 32 characters")
+        return v
 @lru_cache      
 def get_settings() -> Settings:
     start = time.perf_counter() 

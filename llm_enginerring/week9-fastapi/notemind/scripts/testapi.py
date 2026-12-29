@@ -8,6 +8,14 @@ BASE_URL = "http://127.0.0.1:8000"
 
 async def run_tests():
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=5.0) as client:
+        # 0. Register & log in so all requests below have a valid owner token
+        email = f"test_{uuid.uuid4().hex[:6]}@example.com"
+        password = "correct horse battery"
+        await client.post("/api/v1/auth/register", json={"email": email, "password": password})
+        r_token = await client.post("/api/v1/auth/token", data={"username": email, "password": password})
+        r_token.raise_for_status()
+        client.headers["Authorization"] = f"Bearer {r_token.json()['access_token']}"
+
         print("=== RUNNING API ENDPOINT TESTS ===\n")
 
         # 1. POST - Create a new note first
@@ -199,14 +207,12 @@ async def run_tests():
         print("11b. Testing OPTIONS /api/v1/notes (Disallowed Origin: https://evil.com)")
         r_cors_bad = await client.options(
             "/api/v1/notes",
-            headers={
-                "Origin": "https://evil.com",
-                "Access-Control-Request-Method": "POST",
+            headers={"Origin": "https://evil.com",
+            "Access-Control-Request-Method": "POST",
             },
-        )
+            )
         print(f"Status: {r_cors_bad.status_code} (Expect 400 Bad Request)")
         print(f"Allow-Origin: {r_cors_bad.headers.get('Access-Control-Allow-Origin')} (Expect None)\n")
-
-
+        
 if __name__ == "__main__":
     asyncio.run(run_tests())

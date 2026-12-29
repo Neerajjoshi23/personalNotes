@@ -23,3 +23,26 @@ def verify_password(password: str, hashed: str | None) -> bool:
         return _password_hash.verify(password, hashed or _DUMMY_HASH)
     except Exception:
         return False
+def create_access_token(user_id: UUID, settings: Settings) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user_id),
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.access_token_minutes),
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+    }
+    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+
+
+def decode_access_token(token: str, settings: Settings) -> UUID:
+    """Return the user id, or raise jwt.InvalidTokenError / ValueError for any bad token."""
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret.get_secret_value(),
+        algorithms=["HS256"],                       # pinned: never trust the token's own "alg"
+        audience=settings.jwt_audience,
+        issuer=settings.jwt_issuer,
+        options={"require": ["exp", "iat", "sub"]},
+    )
+    return UUID(payload["sub"])       

@@ -2,14 +2,21 @@
 from functools import lru_cache
 from typing import Annotated
 
+import jwt
 from fastapi import Depends
+from fastapi.security import OAuth2PasswordBearer
 
 from app.config import Settings, get_settings
 from app.db import Session, get_db
+from app.errors import Unauthorized
 from app.idempotency import InMemoryIdempotencyStore
+from app.models import User
+from app.security import decode_access_token
 from app.services.notes import NoteService
+from app.services.users import UserService
 
-
+# tokenUrl tells /docs where to log in; the scheme itself reads the Authorization header
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
 @lru_cache
 def get_idempotency_store() -> InMemoryIdempotencyStore:
     # ONE permanent store instance locked to the process lifespan module-space
@@ -21,8 +28,26 @@ IdempotencyStoreDep = Annotated[InMemoryIdempotencyStore, Depends(get_idempotenc
 db_session_dep = Annotated[Session, Depends(get_db)]
 def get_note_service(db: db_session_dep, settings: SettingsDep) -> NoteService:
     # Cheaply built per incoming request, pulling from pre-loaded settings
-    return NoteService(db, settings.max_notes)
+    return NoteService(db, settings.max_notes
+                       )
+def get_user_service(db: db_session_dep):
+    return UserService(db)
+
+def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)], db: db_session_dep, settings: SettingsDep
+) -> User:
+    try:
+        user_id = decode_access_token(token, settings)
+    except (jwt.InvalidTokenError, ValueError):
+        raise Unauthorized("invalid or expired token") from None
+    user = db.get(User, user_id)
+    if user is None:
+        raise Unauthorized("invalid or expired token")   # same message: don't explain why
+    return user
 
 
+CurrentUserDep = Annotated[User, Depends(get_current_user)]
+    
 # This is the master dependency injection token for your routers
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]

@@ -10,6 +10,7 @@ from app.db import get_engine
 from app.errors import install_error_handlers
 from app.logging_setup import setup_logging
 from app.middleware import request_id_middleware
+from app.routers.auth import router as auth_route
 from app.routers.demo import router as demo_route
 from app.routers.notes import router as notes_route
 from app.routers.tags import router as tags_route
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(notes_route) 
     app.include_router(demo_route)
     app.include_router(tags_route)
+    app.include_router(auth_route)
     @app.get("/health")
     def health() -> dict[str,str]:
         return {"status":"ok"}
