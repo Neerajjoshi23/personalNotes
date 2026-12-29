@@ -61,6 +61,7 @@ class NoteOut(BaseModel):
     pinned: bool
     created_at: datetime
     updated_at: datetime
+    version: int
     # file: app/schemas.py   (add to NoteOut)
     @field_validator("tags", mode="before")
     @classmethod

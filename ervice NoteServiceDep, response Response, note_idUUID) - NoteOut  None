@@ -1,0 +1,25 @@
+[1mdiff --git a/llm_enginerring/week9-fastapi/notemind/app/routers/notes.py b/llm_enginerring/week9-fastapi/notemind/app/routers/notes.py[m
+[1mindex 1bd248c..e833700 100644[m
+[1m--- a/llm_enginerring/week9-fastapi/notemind/app/routers/notes.py[m
+[1m+++ b/llm_enginerring/week9-fastapi/notemind/app/routers/notes.py[m
+[36m@@ -63,7 +63,7 @@[m [mdef delete_note(note_id:UUID,service:NoteServiceDep) -> Response:[m
+ @router.get("/{note_id}")[m
+ def get_note(service: NoteServiceDep, response: Response, note_id:UUID) -> NoteOut | None:[m
+     note = service.get(note_id)[m
+[31m-    response.headers["ETag"] = str(note.version)[m
+[32m+[m[32m    response.headers["ETag"] = f'"{note.version}"'   # the client needs this for its next save[m
+     return NoteOut.model_validate(note)[m
+ @router.get("")[m
+ def list_notes([m
+[1mdiff --git a/llm_enginerring/week9-fastapi/notemind/app/schemas.py b/llm_enginerring/week9-fastapi/notemind/app/schemas.py[m
+[1mindex fc7cf33..be4070e 100644[m
+[1m--- a/llm_enginerring/week9-fastapi/notemind/app/schemas.py[m
+[1m+++ b/llm_enginerring/week9-fastapi/notemind/app/schemas.py[m
+[36m@@ -61,6 +61,7 @@[m [mclass NoteOut(BaseModel):[m
+     pinned: bool[m
+     created_at: datetime[m
+     updated_at: datetime[m
+[32m+[m[32m    version: int[m
+     # file: app/schemas.py   (add to NoteOut)[m
+     @field_validator("tags", mode="before")[m
+     @classmethod[m

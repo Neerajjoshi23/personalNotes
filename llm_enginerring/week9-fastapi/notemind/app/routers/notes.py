@@ -63,7 +63,7 @@ def delete_note(note_id:UUID,service:NoteServiceDep) -> Response:
 @router.get("/{note_id}")
 def get_note(service: NoteServiceDep, response: Response, note_id:UUID) -> NoteOut | None:
     note = service.get(note_id)
-    response.headers["ETag"] = str(note.version)
+    response.headers["ETag"] = f'"{note.version}"'   # the client needs this for its next save
     return NoteOut.model_validate(note)
 @router.get("")
 def list_notes(
