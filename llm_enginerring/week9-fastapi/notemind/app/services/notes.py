@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.errors import NotFound, PreconditionFailed, TooManyRequests
-from app.models import Note, Tag, note_tags
+from app.models import Note, Tag, User, note_tags
 from app.schemas import NoteCreate, TagOut
 
 
@@ -30,6 +30,9 @@ class NoteRepo:
         self.owner=owner
     def mine(self) -> Select[tuple[Note]]:
         return select(Note).where(Note.owner_id == self.owner)
+    def lock_owner(self) -> None:
+        """Lock this owner's user row to serialize note creation."""
+        self.db.execute(select(User.id).where(User.id == self.owner).with_for_update())
     def add(self,note:Note) -> None:
         note.owner_id = self.owner
         self.db.add(note)
@@ -93,7 +96,8 @@ class NoteService:
         self.max_notes = max_notes
 
     def create(self, data: NoteCreate) -> Note:
-        if self.repo.count() >= self.max_notes:   # check-then-act race again (fixed in Session 5)
+        self.repo.lock_owner()  # prevent race conditions when creating a new note
+        if self.repo.count() >= self.max_notes:
             raise NoteLimitReached()
         note = Note(title=data.title, body=data.body, pinned=data.pinned,
                     tags=self.repo.get_or_create_tags(data.tags))
