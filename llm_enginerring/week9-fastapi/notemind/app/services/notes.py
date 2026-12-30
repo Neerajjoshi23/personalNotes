@@ -160,10 +160,16 @@ class NoteService:
     def list_notes(self, limit: int, offset: int, tag: str | None, pinned: bool | None, sort: str | None) -> list[Note]:
         return self.repo.list_notes(limit, offset, tag, pinned, sort)
 
-    def delete(self, note_id: UUID) -> Note:
+    def delete(self, note_id: UUID,expected_version : int ) -> Note:
         note = self.get(note_id)
+        if note.version != expected_version:
+            raise NoteChanged()
         deleted = self.repo.delete(note)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except StaleDataError:
+            self.db.rollback()
+            raise NoteChanged() from None
         return deleted
     def update(self, note_id: UUID, changes: dict, expected_version: int) -> Note:
         note = self.get(note_id)

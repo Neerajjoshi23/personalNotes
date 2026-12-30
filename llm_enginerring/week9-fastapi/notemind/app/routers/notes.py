@@ -39,8 +39,9 @@ def create_note(
     
 
 @router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_note(note_id:UUID,service:NoteServiceDep) -> Response:
-    service.delete(note_id)
+def delete_note(note_id:UUID,service:NoteServiceDep,if_match : Annotated[str | None, Header()] = None) -> Response:
+    
+    service.delete(note_id,parse_if_match(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @router.get("/{note_id}")

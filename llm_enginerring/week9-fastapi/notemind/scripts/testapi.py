@@ -70,11 +70,15 @@ async def run_tests() -> None:
         list_res = await client.get("/api/v1/notes?limit=10&tag=food", headers=asha_h)
         print(f"1f. GET /api/v1/notes?tag=food: {list_res.status_code} (Expect 200) | Count: {len(list_res.json()['items'])}")
 
-        # Delete + Verify 404
-        del_res = await client.delete(note_url, headers=asha_h)
-        print(f"1g. DELETE {note_url}: {del_res.status_code} (Expect 204)")
+        # Delete (missing If-Match -> 428, stale -> 412, valid -> 204) + Verify 404
+        del_no_hdr = await client.delete(note_url, headers=asha_h)
+        print(f"1g. DELETE (Missing If-Match): {del_no_hdr.status_code} (Expect 428)")
+        del_stale = await client.delete(note_url, headers={**asha_h, "If-Match": etag_v1})
+        print(f"1h. DELETE (Stale If-Match {etag_v1}): {del_stale.status_code} (Expect 412)")
+        del_res = await client.delete(note_url, headers={**asha_h, "If-Match": etag_v2})
+        print(f"1i. DELETE (Valid If-Match {etag_v2}): {del_res.status_code} (Expect 204)")
         verify_del = await client.get(note_url, headers=asha_h)
-        print(f"1h. GET deleted note: {verify_del.status_code} (Expect 404)")
+        print(f"1j. GET deleted note: {verify_del.status_code} (Expect 404)")
 
         print("\n=== 2. QUERY VALIDATION ===")
         sort_ok = await client.get("/api/v1/notes?sort=created", headers=asha_h)
@@ -161,7 +165,7 @@ async def run_tests() -> None:
         idor_patch = await client.patch(priv_url, json={"title": "Hacked"}, headers={**ravi_h, "If-Match": '"1"'})
         print(f"6b. IDOR PATCH by Ravi: {idor_patch.status_code} (Expect 404)")
 
-        idor_del = await client.delete(priv_url, headers=ravi_h)
+        idor_del = await client.delete(priv_url, headers={**ravi_h, "If-Match": '"1"'})
         print(f"6c. IDOR DELETE by Ravi: {idor_del.status_code} (Expect 404)")
 
         victim_email = f"victim-{run_id}@example.com"

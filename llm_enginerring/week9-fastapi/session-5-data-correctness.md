@@ -805,13 +805,13 @@ No dirty reads: you only see committed data, and each statement sees a snapshot 
 
 ## Done when
 
-- [ ] `lost_update.py` shows 200 then 412 with nothing lost, and I saw the silent loss when the check was removed.
-- [ ] PATCH without `If-Match` returns 428; with a stale one, 412.
-- [ ] `race_limit.py` creates more than 5 notes before the fix and exactly 5 after.
-- [ ] `race_tags.py` gave 500s before the upsert and only 201s after.
-- [ ] `race_idem.py` creates exactly one note, also with `--workers 2`.
-- [ ] I reproduced a deadlock in two psql sessions (optional) and can explain lock ordering.
-- [ ] I answered interview questions 1, 3 and 4 aloud without notes.
+- [x] `lost_update.py` shows 200 then 412 with nothing lost, and I saw the silent loss when the check was removed.
+- [x] PATCH without `If-Match` returns 428; with a stale one, 412.
+- [x] `race_limit.py` creates more than 5 notes before the fix and exactly 5 after.
+- [x] `race_tags.py` gave 500s before the upsert and only 201s after.
+- [x] `race_idem.py` creates exactly one note, also with `--workers 2`.
+- [x] I reproduced a deadlock in two psql sessions (optional) and can explain lock ordering.
+- [x] I answered interview questions 1, 3 and 4 aloud without notes.
 
 ## Reading
 
