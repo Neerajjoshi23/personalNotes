@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.db import get_engine
 from app.errors import install_error_handlers
+from app.llm import LLMClient
 from app.logging_setup import setup_logging
 from app.middleware import request_id_middleware
 from app.routers.auth import router as auth_route
@@ -22,10 +23,12 @@ async def lifespan(app:FastAPI)-> AsyncIterator[None]:
     #Here we do stuff before setting the server up
     log.warning("Starting the server setup")
     setting = get_settings()
+    app.state.llm = LLMClient(setting)
     log.warning(f"setting has been fetched : {setting}")
     yield
     db_engine = get_engine()
-    db_engine.dispose()  # close all connections in the pool
+    db_engine.dispose()# close all connections in the pool
+    await app.state.llm.aclose()
     log.warning("Stoping the server")
     
     

@@ -2,12 +2,14 @@
 from typing import Annotated
 
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import sessionmaker
 
 from app.config import Settings, get_settings
-from app.db import Session, get_db
+from app.db import Session, get_db, get_session_factory
 from app.errors import Unauthorized
+from app.llm import LLMClient
 from app.models import User
 from app.ratelimit import LoginThrottle
 from app.security import decode_access_token
@@ -46,3 +48,9 @@ def get_note_service(db: db_session_dep, settings: SettingsDep, user: CurrentUse
 # This is the master dependency injection token for your routers
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+def get_llm(request: Request) -> LLMClient:
+    return request.app.state.llm   # created once in lifespan
+
+
+LLMDep = Annotated[LLMClient, Depends(get_llm)]
+SessionFactoryDep = Annotated[sessionmaker, Depends(get_session_factory)]   # for work outside the request

@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-
+from app.llm import LLMBusy,LLMUnavailable
 log = logging.getLogger(__name__)
 
 class AppError(Exception):
@@ -96,3 +96,8 @@ def install_error_handlers(app: FastAPI) -> None:
         # A bug. Full stack trace to OUR logs, nothing internal to the client.
         log.exception("unhandled error (request_id=%s)", getattr(request.state, "request_id", None))
         return problem(request, 500, "Internal Server Error", "unexpected error")
+    @app.exception_handler(LLMUnavailable)
+    async def handle_llm_error(request: Request, exc: LLMUnavailable) -> JSONResponse:
+        busy = isinstance(exc, LLMBusy)
+        return problem(request, 503, "Service Unavailable", str(exc),
+                       headers={"Retry-After": "5" if busy else "30"})
